@@ -128,8 +128,7 @@ function labelForOverall(status) {
   // A live native port plus an attached owned tab is enough to act; CDP is verified on the first MCP call.
   const ready = status.nativeBridge === 'connected'
     && status.ownedTab === 'open'
-    && status.debugger === 'attached'
-    && status.tabGroup === 'jobhunt';
+    && status.debugger === 'attached';
   return ready
     ? { text: 'Ready', state: 'ok', detail: '' }
     : { text: 'Needs attention', state: 'error', detail: 'Open Debug to see which check failed' };
@@ -142,12 +141,12 @@ function isStaleContext(error) {
 function renderUnavailable({ title, detail, error, state }) {
   put('overall', title);
   put('status-detail', detail);
-  for (const id of ['native-bridge', 'owned-tab', 'debugger', 'tab-group']) put(id, '—');
+  for (const id of ['native-bridge', 'owned-tab', 'debugger']) put(id, '—');
   put('last-error', error);
   put('last-updated', 'Last check failed');
   put('version', '—');
   put('details-summary', 'Status unavailable');
-  for (const id of ['native-bridge', 'owned-tab', 'debugger', 'tab-group']) markRow(id, null);
+  for (const id of ['native-bridge', 'owned-tab', 'debugger']) markRow(id, null);
   document.getElementById('details')?.setAttribute('data-error', 'true');
   renderSummary(null);
   setState(state);
@@ -195,7 +194,6 @@ export function renderStatus(response, forcedError = undefined) {
     : status.nativeBridge === 'reconnecting' ? 'Reconnecting…' : 'Connecting…');
   put('owned-tab', status.ownedTab === 'open' ? `Open · ${status.ownedTabId ?? ''}`.trim() : 'Not open');
   put('debugger', status.debugger === 'attached' ? 'Attached' : 'Detached');
-  put('tab-group', status.tabGroup === 'jobhunt' ? 'jobhunt' : 'Missing');
   const hasError = !(status.lastError === null || status.lastError === undefined || status.lastError === '');
   put('last-error', hasError ? String(status.lastError) : 'None');
   document.getElementById('details')?.setAttribute('data-error', String(hasError));
@@ -206,13 +204,12 @@ export function renderStatus(response, forcedError = undefined) {
     'native-bridge': status.nativeBridge === 'connected',
     'owned-tab': status.ownedTab === 'open',
     'debugger': status.debugger === 'attached',
-    'tab-group': status.tabGroup === 'jobhunt',
   };
   for (const [id, ok] of Object.entries(checks)) markRow(id, ok);
   // A bridge that is still dialing is a wait, not a fault.
   if (status.nativeBridge !== 'connected') markRow('native-bridge', 'warn');
   const passing = Object.values(checks).filter(Boolean).length;
-  put('details-summary', passing === 4 ? 'All 4 checks passing' : `${4 - passing} of 4 need attention`);
+  put('details-summary', passing === 3 ? 'All 3 checks passing' : `${3 - passing} of 3 need attention`);
 
   renderSummary(status.summary);
 }

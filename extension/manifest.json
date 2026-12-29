@@ -4,7 +4,7 @@
   "short_name": "J*b Hunt",
   "description": "Fills job applications and shows the status of the local J*b Hunt MCP bridge driving one owned LinkedIn tab.",
   "version": "1.0.0",
-  "permissions": ["debugger", "tabs", "tabGroups", "nativeMessaging", "storage"],
+  "permissions": ["debugger", "tabs", "nativeMessaging", "storage"],
   "host_permissions": ["https://www.linkedin.com/*"],
   "content_scripts": [
     {

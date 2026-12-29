@@ -44,7 +44,7 @@ handles LinkedIn outreach. You approve every message and press Submit yourself.
   chat, the conversation and the tool results the chat sends to OpenRouter.
 - **Low volume by design.** Hard caps of 10 connection requests a day and 40 a
   week, enforced in the tools, not left to the prompt.
-- **One browser, owned by one service.** A background service drives one owned
+- **One browser, owned by one service.** A background service drives one pinned
   tab in your regular Chrome through the extension bridge, and the agent and
   dashboard both go through the same browser session.
 - **Writing that reads like you.** Resumes, cover letters and messages pass a
@@ -170,6 +170,8 @@ You need Node 22.13 or newer and [Claude Code](https://claude.com/claude-code). 
    ```
 
    It builds the plugin, creates your data folder (`~/.jobhunt`), asks for your resume variants, preferences and work history, installs the background service, connects Claude Code to it and prints your dashboard address. To connect the owned-tab bridge, load `extension/` unpacked in Chrome and run `JOBHUNT_BRIDGE_TOKEN=<client token> jobhunt bootstrap --extension-id <id>` as described in [Development](docs/wiki/Development.md#owned-tab-extension-default-for-jobhunt-serve).
+
+   The extension pins the LinkedIn tab it drives and reuses it after a restart. It treats any pinned LinkedIn tab as its own, so leave your own LinkedIn tabs unpinned. If you used an earlier version, reload the extension, close the old `jobhunt` tab group and delete any saved `jobhunt` groups.
 
 3. Check it worked: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" doctor` (or `jobhunt doctor` if the command is on your PATH) should report no errors, and the dashboard address from setup should open. If not, see [Troubleshooting](https://github.com/misaid/linkedin-mcp/wiki/Troubleshooting).
 4. Ask for something: **"find product manager jobs in Austin and remote"**.

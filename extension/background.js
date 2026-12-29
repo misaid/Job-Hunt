@@ -1,5 +1,3 @@
-export const ownedTabGroup = 'jobhunt';
-
 const LINKEDIN = 'https://www.linkedin.com/feed/';
 const TAB_KEY = 'jobhunt.ownedTabId';
 const NATIVE_HOST = 'com.jobhunt.bridge';
@@ -63,22 +61,11 @@ async function persistTab() {
   else await chrome.storage.session.set({ [TAB_KEY]: tabId });
 }
 
-async function groupId(windowId) {
-  const groups = await chrome.tabGroups.query({ windowId });
-  return groups.find((group) => group.title === ownedTabGroup)?.id;
-}
-
 async function openOwnedTab() {
-  const created = await chrome.tabs.create({ url: LINKEDIN, active: false });
-  tabId = created.id;
+  const [pinned] = await chrome.tabs.query({ pinned: true, url: 'https://www.linkedin.com/*' });
+  const owned = pinned ?? await chrome.tabs.create({ url: LINKEDIN, active: false, pinned: true });
+  tabId = owned.id;
   await persistTab();
-  const existing = await groupId(created.windowId);
-  if (existing !== undefined) {
-    await chrome.tabs.group({ tabIds: [tabId], groupId: existing });
-    return;
-  }
-  const newGroupId = await chrome.tabs.group({ tabIds: [tabId] });
-  await chrome.tabGroups.update(newGroupId, { title: ownedTabGroup, color: 'grey' });
 }
 
 async function attach() {
@@ -142,13 +129,11 @@ async function statusSnapshot() {
     await initialize();
     let ownedTab = 'missing';
     let ownedTabId = null;
-    let tabGroup = 'missing';
     if (tabId !== null) {
       try {
-        const tab = await chrome.tabs.get(tabId);
+        await chrome.tabs.get(tabId);
         ownedTab = 'open';
         ownedTabId = tabId;
-        if ((await groupId(tab.windowId)) !== undefined) tabGroup = ownedTabGroup;
       } catch {
         tabId = null;
         debuggerAttached = false;
@@ -160,7 +145,6 @@ async function statusSnapshot() {
       ownedTab,
       ownedTabId,
       debugger: ownedTab === 'open' && debuggerAttached ? 'attached' : 'detached',
-      tabGroup,
       lastError: lastError ?? attachError,
       version: manifestVersion(),
       summary,
@@ -173,7 +157,6 @@ async function statusSnapshot() {
       ownedTab: 'missing',
       ownedTabId: null,
       debugger: 'detached',
-      tabGroup: 'missing',
       lastError: errorText(err),
       version: manifestVersion(),
       summary,
