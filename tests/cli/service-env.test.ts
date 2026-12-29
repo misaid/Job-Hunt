@@ -84,7 +84,7 @@ describe.each([
   ['linux', linux, linuxIo],
   ['darwin', mac, macIo],
 ] as const)('service environment on %s', (platform, make, makeIo) => {
-  const FIRST = { PATH: '/usr/bin', LINKEDIN_MCP_ALLOWED_HOSTS: 'box.example.ts.net', JOBHUNT_DIR: '/data/jh' };
+  const FIRST = { PATH: '/usr/bin', JOBHUNT_ALLOWED_HOSTS: 'box.example.ts.net', JOBHUNT_DIR: '/data/jh' };
 
   it('install keeps allowlisted values the unit already has when this shell does not set them', async () => {
     const io = makeIo();
@@ -93,7 +93,7 @@ describe.each([
     await make(io, { PATH: '/usr/local/bin:/usr/bin' }).install();
     expect(unitEnv(platform)).toEqual({
       PATH: '/usr/local/bin:/usr/bin',
-      LINKEDIN_MCP_ALLOWED_HOSTS: 'box.example.ts.net',
+      JOBHUNT_ALLOWED_HOSTS: 'box.example.ts.net',
       JOBHUNT_DIR: '/data/jh',
     });
   });
@@ -102,7 +102,7 @@ describe.each([
     const io = makeIo();
     await make(io, FIRST).install();
     await make(io, { PATH: '/usr/bin', JOBHUNT_DIR: '/elsewhere' }).install();
-    expect(unitEnv(platform)).toMatchObject({ JOBHUNT_DIR: '/elsewhere', LINKEDIN_MCP_ALLOWED_HOSTS: 'box.example.ts.net' });
+    expect(unitEnv(platform)).toMatchObject({ JOBHUNT_DIR: '/elsewhere', JOBHUNT_ALLOWED_HOSTS: 'box.example.ts.net' });
   });
 
   it('install drops keys that are not on the allowlist, even if a hand-edited unit has them', async () => {
@@ -112,13 +112,13 @@ describe.each([
     const text = fs.readFileSync(file, 'utf8');
     const edited =
       platform === 'linux'
-        ? text.replace('Restart=on-failure', 'Environment="LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN=1"\nRestart=on-failure')
-        : text.replace('<key>JOBHUNT_DIR</key>', '<key>LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN</key>\n    <string>1</string>\n    <key>JOBHUNT_DIR</key>');
+        ? text.replace('Restart=on-failure', 'Environment="JOBHUNT_ROTATE_DASHBOARD_TOKEN=1"\nRestart=on-failure')
+        : text.replace('<key>JOBHUNT_DIR</key>', '<key>JOBHUNT_ROTATE_DASHBOARD_TOKEN</key>\n    <string>1</string>\n    <key>JOBHUNT_DIR</key>');
     fs.writeFileSync(file, edited);
-    expect(unitEnv(platform)).toHaveProperty('LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN');
+    expect(unitEnv(platform)).toHaveProperty('JOBHUNT_ROTATE_DASHBOARD_TOKEN');
     await make(io, { PATH: '/usr/bin' }).install();
-    expect(unitEnv(platform)).not.toHaveProperty('LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN');
-    expect(unitEnv(platform)).toHaveProperty('LINKEDIN_MCP_ALLOWED_HOSTS');
+    expect(unitEnv(platform)).not.toHaveProperty('JOBHUNT_ROTATE_DASHBOARD_TOKEN');
+    expect(unitEnv(platform)).toHaveProperty('JOBHUNT_ALLOWED_HOSTS');
   });
 
   it('install with resetEnv forgets values the unit had', async () => {
@@ -134,7 +134,7 @@ describe.each([
     const second = makeIo();
     await make(second, { PATH: '/usr/bin' }).install();
     const out = second.outLines.join('\n');
-    expect(out).toContain('LINKEDIN_MCP_ALLOWED_HOSTS');
+    expect(out).toContain('JOBHUNT_ALLOWED_HOSTS');
     expect(out).toContain('JOBHUNT_DIR');
     expect(out).toContain('--reset-env');
     expect(out).not.toContain('box.example.ts.net');
@@ -158,14 +158,14 @@ describe.each([
   it('status: a setting this shell sets that the unit lacks is drift', async () => {
     const io = makeIo();
     await make(io, { PATH: '/usr/bin' }).install();
-    const status = await make(io, { PATH: '/usr/bin', LINKEDIN_MCP_HTTP_PORT: '9000' }).status();
+    const status = await make(io, { PATH: '/usr/bin', JOBHUNT_HTTP_PORT: '9000' }).status();
     expect(status.pathMatches).toBe(false);
   });
 
-  it('install follows a kept LINKEDIN_MCP_DATA_DIR for the log path, so logs and service agree', async () => {
+  it('install follows a kept JOBHUNT_DATA_DIR for the log path, so logs and service agree', async () => {
     const io = makeIo();
     const keptDir = path.join(home, 'kept-data');
-    await make(io, { PATH: '/usr/bin', LINKEDIN_MCP_DATA_DIR: keptDir }).install();
+    await make(io, { PATH: '/usr/bin', JOBHUNT_DATA_DIR: keptDir }).install();
     // Reinstall from a plain shell whose own spec points at a different log folder.
     await make(io, { PATH: '/usr/bin' }).install();
     const expected = path.join(keptDir, 'logs', 'service.log');
@@ -176,7 +176,7 @@ describe.each([
   it('logs reads the log the installed service writes, even from a shell without the data folder', async () => {
     const io = makeIo();
     const keptDir = path.join(home, 'kept-data');
-    await make(io, { PATH: '/usr/bin', LINKEDIN_MCP_DATA_DIR: keptDir }).install();
+    await make(io, { PATH: '/usr/bin', JOBHUNT_DATA_DIR: keptDir }).install();
     fs.mkdirSync(path.join(keptDir, 'logs'), { recursive: true });
     fs.writeFileSync(path.join(keptDir, 'logs', 'service.log'), 'one\ntwo\n');
     expect(await make(io, { PATH: '/usr/bin' }).logs(10)).toBe('one\ntwo');
@@ -184,7 +184,7 @@ describe.each([
 
   it('install refuses, before writing, when a kept value is no longer valid', async () => {
     const io = makeIo();
-    await make(io, { PATH: '/usr/bin', LINKEDIN_MCP_HTTP_PORT: '9000' }).install();
+    await make(io, { PATH: '/usr/bin', JOBHUNT_HTTP_PORT: '9000' }).install();
     const file = servicePaths(platform, home).unitPath;
     const before = fs.readFileSync(file, 'utf8');
     fs.writeFileSync(file, before.replace('9000', 'abc'));

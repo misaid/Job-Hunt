@@ -1,6 +1,6 @@
 ---
 name: Job Hunt
-description: A restrained charcoal-and-cream system for a local LinkedIn MCP bridge and its read-only Chrome popup.
+description: A restrained charcoal-and-cream system for a local Job Hunt bridge and its read-only Chrome popup.
 colors:
   brand-charcoal: "#3f3f43"
   brand-cream: "#fff8ec"

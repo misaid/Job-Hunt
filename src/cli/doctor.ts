@@ -84,7 +84,7 @@ async function checkRunning(io: CliIo): Promise<DoctorCheck> {
 
 export async function runDoctor(io: CliIo, deps: DoctorDeps = {}): Promise<{ checks: DoctorCheck[] }> {
   const checks = [checkNode(io), await checkPdflatex(io), await checkService(io)];
-  // The remaining checks never launch a browser. A bad LINKEDIN_MCP_* value must not hide the checks above.
+  // The remaining checks never launch a browser. A bad JOBHUNT_* value must not hide the checks above.
   let config: ReturnType<typeof loadConfig> | null = null;
   try { config = loadConfig(io.env); } catch (err) {
     checks.push({ name: 'Config', ok: false, required: false, detail: errorText(err) });

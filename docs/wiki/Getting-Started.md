@@ -103,6 +103,6 @@ There are two folders, on purpose.
 | Folder | Holds | Setting |
 |---|---|---|
 | `~/.jobhunt` | Your job-search files: resume variants, base cover letter, `preferences.md`, `profile.md`, `application-data.md`, `linkedin-contacts.csv`, per-job folders under `jobs/`, `job-history.md`, and the humanizer ledger `humanized.json`. Plain files you can read and edit. | `JOBHUNT_DIR` |
-| `~/.local/share/linkedin-mcp` | The outreach server's own state: `state.db`, the LinkedIn browser profile (`profile/`), `clients.json` (client tokens), `dashboard-token`, `audit.log`, `logs/service.log`, `media/`, `screenshots/`. | `LINKEDIN_MCP_DATA_DIR` |
+| `~/.local/share/job-hunt` | The outreach server's own state: `state.db`, the LinkedIn browser profile (`profile/`), `clients.json` (client tokens), `dashboard-token`, `audit.log`, `logs/service.log`, `media/`, `screenshots/`. | `JOBHUNT_DATA_DIR` |
 
 The outreach server existed before jobhunt, and its folder was not moved so that an existing install keeps its data, its signed-in session and its tokens. Never delete the second folder by hand: it holds the pipeline, campaigns and your LinkedIn session.

@@ -150,7 +150,7 @@ describe('parseMcpList', () => {
 
 describe('jobhunt register', () => {
   it('uses the configured data dir and port and exits 0 on success', async () => {
-    const io = claudeIo('', { env: { LINKEDIN_MCP_DATA_DIR: dataDir, LINKEDIN_MCP_HTTP_PORT: '9002' } });
+    const io = claudeIo('', { env: { JOBHUNT_DATA_DIR: dataDir, JOBHUNT_HTTP_PORT: '9002' } });
     expect(await createRegisterCommand({ probe: down })([], io)).toBe(0);
     expect(fs.existsSync(clientsPath(dataDir))).toBe(true);
     expect(io.calls[1]?.args).toContain('http://127.0.0.1:9002/mcp');
@@ -158,9 +158,9 @@ describe('jobhunt register', () => {
   });
 
   it('exits 0 when an entry already exists and 1 when nothing could be registered', async () => {
-    const existing = claudeIo('jobhunt: http://127.0.0.1:8788/mcp (HTTP)\n', { env: { LINKEDIN_MCP_DATA_DIR: dataDir } });
+    const existing = claudeIo('jobhunt: http://127.0.0.1:8788/mcp (HTTP)\n', { env: { JOBHUNT_DATA_DIR: dataDir } });
     expect(await createRegisterCommand({ probe: up })([], existing)).toBe(0);
-    const missing = fakeIo({ env: { LINKEDIN_MCP_DATA_DIR: dataDir }, run: () => { throw new Error('ENOENT'); } });
+    const missing = fakeIo({ env: { JOBHUNT_DATA_DIR: dataDir }, run: () => { throw new Error('ENOENT'); } });
     expect(await createRegisterCommand({ probe: down })([], missing)).toBe(1);
   });
 });

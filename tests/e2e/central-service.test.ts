@@ -23,7 +23,7 @@ let tokens: Record<ClientName, string | null>;
 let open: Client[];
 
 async function boot(): Promise<void> {
-  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir, JOBHUNT_DIR: tmp.dir }));
+  deps = buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: tmp.dir, JOBHUNT_DIR: tmp.dir }));
   server = await startMcpHttpServer({ deps, port: 0, allowedHosts: [] });
 }
 

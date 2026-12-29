@@ -35,7 +35,7 @@ async function setup(opts: Parameters<typeof registerRuntimeTools>[2], deps: Dep
   return { call, close: async () => { await client.close(); await server.close(); } };
 }
 
-const dataDeps = (): Deps => buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: '/tmp/never-used-rt' }));
+const dataDeps = (): Deps => buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: '/tmp/never-used-rt' }));
 
 beforeEach(() => { resetRuntimeForTests(); runtime.setStandby(holder); });
 afterEach(() => resetRuntimeForTests());
@@ -100,7 +100,7 @@ describe('mcp_status health', () => {
   it('reports data version, drafts, caps, scheduler and action errors from stored data on an active process', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-health-'));
     try {
-      const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+      const deps = buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: dir }));
       const campaign = deps.store.createCampaign({ company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd' });
       const person = deps.store.upsertPerson({ profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme', profileUrl: 'https://www.linkedin.com/in/dana', degree: 2 });
       deps.store.appendInteraction({ type: 'message_prepared', personId: person.id, campaignId: campaign.id });
@@ -130,7 +130,7 @@ describe('mcp_status usage', () => {
   it('gives zero and null when there is no usage log, on standby', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-usage-empty-'));
     try {
-      const { call, close } = await setup({}, buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir })));
+      const { call, close } = await setup({}, buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: dir })));
       expect((await call('mcp_status')).body.data.usage).toEqual({ todayTokensEst: 0, definitionsTokensEst: null });
       await close();
     } finally {
@@ -141,7 +141,7 @@ describe('mcp_status usage', () => {
   it("reports today's token estimate and the latest definitions size, without opening the browser", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-usage-'));
     try {
-      const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+      const deps = buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: dir }));
       const now = deps.now().toISOString();
       recordUsage(dir, { at: now, kind: 'session', outcome: 'ok', toolCount: 30, definitionsTokensEst: 7000 });
       recordUsage(dir, { at: now, kind: 'mcp_tool', outcome: 'ok', tool: 'list_jobs', argBytes: 1, resultBytes: 1, sentTokensEst: 5, returnedTokensEst: 95, durationMs: 1 });
@@ -161,7 +161,7 @@ describe('mcp_status usage', () => {
   it('on standby never touches the store: no state.db is created and store.raw is not called', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-usage-standby-'));
     try {
-      const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+      const deps = buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: dir }));
       const raw = vi.spyOn(deps.store, 'raw');
       const before = fs.readdirSync(dir).sort();
       const { call, close } = await setup({}, deps);
@@ -182,7 +182,7 @@ describe('mcp_status usage', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lmcp-usage-bad-'));
     try {
       fs.mkdirSync(path.join(dir, 'usage.log'));
-      const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: dir }));
+      const deps = buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: dir }));
       const { call, close } = await setup({}, deps);
       const r = await call('mcp_status');
       expect(r.isError).not.toBe(true);

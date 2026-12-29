@@ -39,7 +39,7 @@ handles LinkedIn outreach. You approve every message and press Submit yourself.
   text, and refuses to send if the text changed. An outcome that is unknown is
   never retried; you check LinkedIn yourself.
 - **Local first.** Jobs, people, campaigns and drafts live in a SQLite file in the
-  data directory (`~/.local/share/linkedin-mcp` by default). The dashboard reads from
+  data directory (`~/.local/share/job-hunt` by default). The dashboard reads from
   it. Nothing leaves your machine except the requests you approve and, if you turn on
   chat, the conversation and the tool results the chat sends to OpenRouter.
 - **Low volume by design.** Hard caps of 10 connection requests a day and 40 a
@@ -150,7 +150,7 @@ The dashboard has a Chat tab and a corner buddy on the other tabs. They talk to 
 - **Replay test.** `tests/agent/chat/replay.test.ts` replays `tests/agent/chat/fixtures/draft-followups.trace.jsonl` through the loop and both guards against a seeded store, with no network. It checks the drafts, the change log and the trace. A second test in the same file scripts a `send_message` call and checks that it is refused and nothing is sent. The `max_steps` and `max_spend` stops are tested in `tests/agent/chat/loop.test.ts`. The fixture came from a hand-written model script, not a live model. Re-record it with `UPDATE_CHAT_FIXTURE=1 npx vitest run tests/agent/chat/replay.test.ts`.
 - **Connecting.** In Settings, Chat connection (`src/web/views/ChatConnectionCard.tsx`), paste an OpenRouter key and pick a model. The key is written to `<data dir>/openrouter-key` with mode 0600. The API (`src/dashboard/chat-api.ts`) returns only whether a key exists and its last four characters, and it accepts or tests a key only on a `localhost` or `127.0.0.1` address, not through Tailscale or another host name.
 
-The data dir is `~/.local/share/linkedin-mcp`, or `LINKEDIN_MCP_DATA_DIR` if set.
+The data dir is `~/.local/share/job-hunt`, or `JOBHUNT_DATA_DIR` if set.
 
 ## Quick start
 

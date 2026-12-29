@@ -13,7 +13,7 @@ let deps: Deps;
 
 beforeEach(() => {
   resetRuntimeForTests();
-  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir }));
+  deps = buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: tmp.dir }));
 });
 
 describe('MCP HTTP server shutdown', () => {

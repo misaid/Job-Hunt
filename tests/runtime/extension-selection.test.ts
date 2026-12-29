@@ -51,7 +51,7 @@ function stubBridge(): ExtensionBridge {
 
 describe('activate with the extension browser', () => {
   it('builds the browser over the injected CDP bridge', async () => {
-    const deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir }));
+    const deps = buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: tmp.dir }));
     await activate(deps, {
       extensionBridge: stubBridge(),
       startDashboard: async () => ({ url: 'http://127.0.0.1:1/?t=x', close: async () => undefined }),
@@ -67,7 +67,7 @@ describe('serve entrypoint', () => {
     let httpOpts: Parameters<NonNullable<ServeHooks['startHttp']>>[0] | undefined;
     const release = vi.fn();
     const h: ServeHooks = {
-      config: loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir }),
+      config: loadConfig({ JOBHUNT_DATA_DIR: tmp.dir }),
       installSignals: false,
       acquire: async () => ({ status: 'acquired', lock: { release, touch() {}, setBusy() {}, setDashboardUrl() {} } }),
       activate: async (_deps, opts) => { activateOpts = opts; },

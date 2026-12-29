@@ -16,7 +16,7 @@ export function dashboardTokenPath(dataDir: string): string {
 }
 
 /** Set this to start with a fresh token (the old bookmark and cookie stop working). */
-const ROTATE_TOKEN_ENV = 'LINKEDIN_MCP_ROTATE_DASHBOARD_TOKEN';
+const ROTATE_TOKEN_ENV = 'JOBHUNT_ROTATE_DASHBOARD_TOKEN';
 
 export function shouldRotateToken(env: NodeJS.ProcessEnv = process.env): boolean {
   const value = env[ROTATE_TOKEN_ENV]?.trim().toLowerCase();

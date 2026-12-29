@@ -13,7 +13,7 @@ let deps: Deps;
 let personId: string;
 
 beforeEach(() => {
-  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir, JOBHUNT_DIR: tmp.dir, JOBHUNT_REQUIRE_HUMANIZER: '1' }));
+  deps = buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: tmp.dir, JOBHUNT_DIR: tmp.dir, JOBHUNT_REQUIRE_HUMANIZER: '1' }));
   deps.store.saveProfile({ headline: 'Engineer', summary: 'Builds things', skills: [], targetRoles: [], proofPoints: [] });
   personId = deps.store.upsertPerson({
     profileSlug: 'dana', name: 'Dana Reed', headline: 'Engineer', company: 'Acme',

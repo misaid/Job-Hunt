@@ -2,7 +2,7 @@
 
 ## On this machine (the jobhunt service)
 
-The jobhunt service is always on once installed (`jobhunt service install`; see the [wiki](https://github.com/misaid/Job-Hunt/wiki/Background-Service)). It serves the MCP endpoint at `http://127.0.0.1:8788/mcp` (`LINKEDIN_MCP_HTTP_PORT` changes the port). `/jobhunt:setup` connects Claude Code to it for you. By hand:
+The jobhunt service is always on once installed (`jobhunt service install`; see the [wiki](https://github.com/misaid/Job-Hunt/wiki/Background-Service)). It serves the MCP endpoint at `http://127.0.0.1:8788/mcp` (`JOBHUNT_HTTP_PORT` changes the port). `/jobhunt:setup` connects Claude Code to it for you. By hand:
 
 ```bash
 jobhunt register
@@ -17,7 +17,7 @@ claude mcp add --transport http --scope user jobhunt http://127.0.0.1:8788/mcp \
 
 - If Claude Code already has a `jobhunt` (or older `linkedin-outreach`) entry for that port, it does nothing and says so.
 - If something already answers on the port, it says so and does not install a second service: only one server can drive the browser profile.
-- The token is masked as `****` in everything it prints, including error output. The real token lives in `clients.json` (mode 0600) in the data directory (`~/.local/share/linkedin-mcp`, or `LINKEDIN_MCP_DATA_DIR`).
+- The token is masked as `****` in everything it prints, including error output. The real token lives in `clients.json` (mode 0600) in the data directory (`~/.local/share/job-hunt`, or `JOBHUNT_DATA_DIR`).
 - If the `claude` command is not on `PATH`, it prints the exact command to run by hand, with `****` where the token goes.
 - It exits 0 when Claude Code ends up with a working entry and 1 otherwise.
 
@@ -53,7 +53,7 @@ In Claude Code run `/mcp` (the server should be connected), then ask:
 ## Troubleshooting
 
 - **401**: wrong, rotated or revoked token. Remove the old entry (`claude mcp remove jobhunt`) and run `jobhunt register` again, or re-run `claude mcp add` with the new token.
-- **403**: the service does not accept this `Host`. Over Tailscale, export `LINKEDIN_MCP_ALLOWED_HOSTS=<host>.<tailnet>.ts.net` and run `jobhunt service install` again (the install copies that variable from your shell into the unit and restarts the service; see the README note on environment variables), or `LINKEDIN_MCP_TAILSCALE_LOGINS` is set and does not include your login.
+- **403**: the service does not accept this `Host`. Over Tailscale, export `JOBHUNT_ALLOWED_HOSTS=<host>.<tailnet>.ts.net` and run `jobhunt service install` again (the install copies that variable from your shell into the unit and restarts the service; see the README note on environment variables), or `JOBHUNT_TAILSCALE_LOGINS` is set and does not include your login.
 - **Cannot connect**: the service is not running (`jobhunt service status`, then `jobhunt service start`), the machine is asleep or offline, or over Tailscale `tailscale serve status` shows nothing on the desktop.
 - **Tools missing after registering**: restart Claude Code or reconnect with `/mcp`.
 - **Browser tools fail with standby or lock errors**: another MCP holds the browser lock, often a server started by hand with `npm run serve`. Stop it; the installed service then takes over.

@@ -12,7 +12,7 @@ let deps: Deps;
 const closers: Array<() => Promise<void>> = [];
 
 beforeEach(() => {
-  deps = buildStandbyDeps(loadConfig({ LINKEDIN_MCP_DATA_DIR: tmp.dir }));
+  deps = buildStandbyDeps(loadConfig({ JOBHUNT_DATA_DIR: tmp.dir }));
 });
 afterEach(async () => {
   for (const close of closers.splice(0)) await close();

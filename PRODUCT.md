@@ -8,7 +8,7 @@ web
 
 ## Users
 
-The primary user is the local operator who installed the Job Hunt LinkedIn MCP bridge and uses LinkedIn MCP workflows from their own signed-in Google Chrome. They need to know, at a glance, whether the bridge can safely act through their real browser.
+The primary user is the local operator who installed the Job Hunt bridge and uses its LinkedIn workflows from their own signed-in Google Chrome. They need to know, at a glance, whether the bridge can safely act through their real browser.
 
 ## Product Purpose
 

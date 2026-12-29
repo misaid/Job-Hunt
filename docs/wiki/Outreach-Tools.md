@@ -105,5 +105,5 @@ failed, and what is left. Call it again to continue; it never revisits something
 it already has, and it never runs on its own.
 
 Images live in `media/people/` and `media/companies/` inside the outreach data
-directory (`~/.local/share/linkedin-mcp/`), mode `0600`, alongside `state.db`. Nothing is
+directory (`~/.local/share/job-hunt/`), mode `0600`, alongside `state.db`. Nothing is
 copied into this repository.

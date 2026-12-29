@@ -721,7 +721,7 @@ export async function startDashboardServer(opts: {
         reject(new AppError(
           'INVALID_INPUT',
           `Dashboard port ${port} is already in use`,
-          `Set LINKEDIN_MCP_DASHBOARD_PORT to a free port, or stop whatever is listening on ${port}.`,
+          `Set JOBHUNT_DASHBOARD_PORT to a free port, or stop whatever is listening on ${port}.`,
           { portInUse: true },
         ));
         return;
