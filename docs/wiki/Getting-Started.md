@@ -5,14 +5,14 @@
 Want to see it first? This runs the dashboard on fake data. It never touches LinkedIn or your files.
 
 ```bash
-git clone https://github.com/misaid/linkedin-mcp && cd linkedin-mcp
+git clone https://github.com/misaid/Job-Hunt && cd Job-Hunt
 npm ci && npx vite build
 npx tsx scripts/demo-dashboard.ts 8899
 ```
 
 Open the address it prints (it ends in `?t=demo-token`) and try the tabs: Board, Outreach (turn on Triage mode), Campaigns, People, Insights, Settings. Press Ctrl/Cmd-K to search and jump to any tab, job, person or campaign (`?` lists the keyboard shortcuts). Press Ctrl+C to stop and delete the fake data.
 
-![Outreach tab with a reply open and a draft ready](https://raw.githubusercontent.com/misaid/linkedin-mcp/main/docs/images/outreach.png)
+![Outreach tab with a reply open and a draft ready](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/outreach.png)
 
 ## Quick start
 
@@ -21,7 +21,7 @@ You need Node 22.13 or newer (22.22.2 or newer to run the tests) and [Claude Cod
 1. In Claude Code, add the plugin:
 
    ```
-   /plugin marketplace add misaid/linkedin-mcp
+   /plugin marketplace add misaid/Job-Hunt
    /plugin install jobhunt@jobhunt
    ```
 
@@ -36,7 +36,7 @@ You need Node 22.13 or newer (22.22.2 or newer to run the tests) and [Claude Cod
 3. Check it worked: `node "${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js" doctor` (or `jobhunt doctor` if the command is on your PATH) should report no errors, and the dashboard address from setup should open. If not, see [Troubleshooting](Troubleshooting#troubleshooting).
 4. Say **"find product manager jobs in Austin and remote"**.
 
-Setup is safe to run again: it checks what exists and does only what is missing. To brief another agent on jobhunt and its tools, give it the [agent briefing prompt](https://github.com/misaid/linkedin-mcp/blob/main/docs/jobhunt-agent-prompt.md).
+Setup is safe to run again: it checks what exists and does only what is missing. To brief another agent on jobhunt and its tools, give it the [agent briefing prompt](https://github.com/misaid/Job-Hunt/blob/main/docs/jobhunt-agent-prompt.md).
 
 ## Requirements
 
@@ -55,11 +55,11 @@ Missing optional pieces never stop setup. `/jobhunt:setup` reports each one with
 The repository is a Claude Code plugin named `jobhunt` (skills, a form-answer hook and the `jobhunt` command line tool). From inside Claude Code:
 
 ```
-/plugin marketplace add misaid/linkedin-mcp
+/plugin marketplace add misaid/Job-Hunt
 /plugin install jobhunt@jobhunt
 ```
 
-From a shell the same steps are `claude plugin marketplace add misaid/linkedin-mcp` and `claude plugin install jobhunt@jobhunt`. Skills then run as `/jobhunt:setup`, `/jobhunt:search`, `/jobhunt:apply` and so on. To try the plugin from a checkout without installing it, run `claude --plugin-dir .` from the repository root.
+From a shell the same steps are `claude plugin marketplace add misaid/Job-Hunt` and `claude plugin install jobhunt@jobhunt`. Skills then run as `/jobhunt:setup`, `/jobhunt:search`, `/jobhunt:apply` and so on. To try the plugin from a checkout without installing it, run `claude --plugin-dir .` from the repository root.
 
 Then run `/jobhunt:setup` (it also runs on its own, inline, the first time any jobhunt skill finds no data folder). It is safe to run again: it checks what exists and does only what is missing.
 

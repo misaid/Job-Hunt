@@ -17,7 +17,7 @@
 ## Updating and maintainers
 
 - **Receiving updates:** users get a new plugin version only when `version` in `.claude-plugin/plugin.json` is bumped (keep `package.json` at the same version; a test checks they match). After updating, rebuild and reinstall the service (see [The background service](Background-Service#the-background-service)).
-- **Upstream skills:** the skills in `skills/` are copies of the Proficiently skills and the humanizer skill, with the upstream commits recorded in `skills/UPSTREAM.json`. `npm run vendor:upstream -- --update` never overwrites; it writes an `upstream-<name>.patch` for you to apply with `git apply --3way`. The vendored files carry local edits (listed in [docs/vendored-skills-local-edits.md](https://github.com/misaid/linkedin-mcp/blob/main/docs/vendored-skills-local-edits.md)); an upstream patch will conflict with those, so resolve it by hand and keep the local behavior.
+- **Upstream skills:** the skills in `skills/` are copies of the Proficiently skills and the humanizer skill, with the upstream commits recorded in `skills/UPSTREAM.json`. `npm run vendor:upstream -- --update` never overwrites; it writes an `upstream-<name>.patch` for you to apply with `git apply --3way`. The vendored files carry local edits (listed in [docs/vendored-skills-local-edits.md](https://github.com/misaid/Job-Hunt/blob/main/docs/vendored-skills-local-edits.md)); an upstream patch will conflict with those, so resolve it by hand and keep the local behavior.
 - **Tests:** `npm test` (unit and fixture tests, no network), `npm run typecheck`. The tests in `tests/plugin/gates.test.ts` run the built CLI in `dist/`, so rebuild (`npm run build`) after editing src/ before running the plugin tests; otherwise they run stale code and can fail or pass for the wrong reason.
 
 ## Manual end-to-end check
@@ -57,4 +57,4 @@ sanitize a copy into `tests/fixtures/`, and commit it.
 
 The owned-tab bridge is the LinkedIn browser for the central service. Load `extension/` unpacked once with Developer mode at `chrome://extensions`, then copy the 32-character ID shown there. Use a registered 48-hex MCP client token from `clients.json` in the data directory (`jobhunt clients list` prints the path, never the token) and run `JOBHUNT_BRIDGE_TOKEN=<client token> jobhunt bootstrap --extension-id <id>`; bootstrap installs the native host manifest with that exact Chrome origin and a `0600` token file beside it. `jobhunt serve` then drives the owned tab without extra configuration.
 
-Contributor setup: [CONTRIBUTING.md](https://github.com/misaid/linkedin-mcp/blob/main/CONTRIBUTING.md).
+Contributor setup: [CONTRIBUTING.md](https://github.com/misaid/Job-Hunt/blob/main/CONTRIBUTING.md).

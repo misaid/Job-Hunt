@@ -98,7 +98,7 @@ export function registerExtras(server: McpServer, deps: Deps): void {
     },
   }, async (args) => draftOutreachPrompt(deps, args));
 
-  server.registerResource('today', 'linkedin-mcp://today', {
+  server.registerResource('today', 'jobhunt://today', {
     title: 'Today',
     description: 'The current Today rungs and pending approval count.',
     mimeType: 'application/json',
@@ -110,7 +110,7 @@ export function registerExtras(server: McpServer, deps: Deps): void {
     }],
   }));
 
-  server.registerResource('approvals', 'linkedin-mcp://approvals', {
+  server.registerResource('approvals', 'jobhunt://approvals', {
     title: 'Pending approvals',
     description: 'Prepared actions waiting for a single-use approval id.',
     mimeType: 'application/json',
@@ -122,7 +122,7 @@ export function registerExtras(server: McpServer, deps: Deps): void {
     };
   });
 
-  server.registerResource('profile', 'linkedin-mcp://profile', {
+  server.registerResource('profile', 'jobhunt://profile', {
     title: 'Candidate profile',
     description: 'The saved candidate profile used for drafts and fit scores.',
     mimeType: 'application/json',

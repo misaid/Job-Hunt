@@ -2,7 +2,7 @@
 
 ## Connect other MCP clients
 
-Claude Code is connected for you by `jobhunt register` ([Connect Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md)). Every client connects to the one running service over Streamable HTTP with its own bearer token (`jobhunt clients list` prints the token file path, never the token); there is no stdio server. Guides: [Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md), [Codex](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/codex.md) and [Muse](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/muse.md).
+Claude Code is connected for you by `jobhunt register` ([Connect Claude Code](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/claude.md)). Every client connects to the one running service over Streamable HTTP with its own bearer token (`jobhunt clients list` prints the token file path, never the token); there is no stdio server. Guides: [Claude Code](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/claude.md), [Codex](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/codex.md) and [Muse](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/muse.md).
 
 ## Reach the service from other devices over Tailnet
 
@@ -28,9 +28,9 @@ jobhunt service install
 tailscale serve --bg --https=443 http://127.0.0.1:8788
 ```
 
-Guides: [Tailscale Serve and tokens](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/tailscale-serve.md) (includes a manual laptop to
-desktop checklist), [Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md), [Codex](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/codex.md),
-[Muse](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/muse.md).
+Guides: [Tailscale Serve and tokens](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/tailscale-serve.md) (includes a manual laptop to
+desktop checklist), [Claude Code](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/claude.md), [Codex](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/codex.md),
+[Muse](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/muse.md).
 
 **Security model**
 

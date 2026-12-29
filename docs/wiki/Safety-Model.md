@@ -25,4 +25,4 @@ See [The jobhunt flow](The-Jobhunt-Flow#fixed-apply-rules).
 
 See [Humanizer and variants](Humanizer-and-Variants#humanizer).
 
-Security notes and how to report an issue: [SECURITY.md](https://github.com/misaid/linkedin-mcp/blob/main/SECURITY.md).
+Security notes and how to report an issue: [SECURITY.md](https://github.com/misaid/Job-Hunt/blob/main/SECURITY.md).

@@ -13,6 +13,6 @@ Start with `jobhunt doctor` (Node, `pdflatex`, the service, the endpoint, and th
 - **Missing `pdflatex`:** `jobhunt doctor` warns. Install TeX Live (Linux) or MacTeX (macOS). Only compiling LaTeX PDFs needs it.
 - **The form hook does nothing:** it needs `dist/cli-main.js` in the plugin directory. Build first.
 - **`HUMANIZER_REQUIRED`:** run the humanizer on that exact text, then `record_humanized` with the final text. Any later edit to the text needs a new pass.
-- **401 from the MCP endpoint, or the jobhunt tools missing in Claude Code:** run `jobhunt register`, then restart Claude Code or reconnect with `/mcp`. See [Connect Claude Code](https://github.com/misaid/linkedin-mcp/blob/main/docs/connect/claude.md).
+- **401 from the MCP endpoint, or the jobhunt tools missing in Claude Code:** run `jobhunt register`, then restart Claude Code or reconnect with `/mcp`. See [Connect Claude Code](https://github.com/misaid/Job-Hunt/blob/main/docs/connect/claude.md).
 - **Linux without a display (SSH):** the extension bridge needs a regular Chrome desktop session. A virtual display (for example `xvfb-run`) has not been tested.
 - **The service stops when you log out (Linux):** run `loginctl enable-linger $USER`.
