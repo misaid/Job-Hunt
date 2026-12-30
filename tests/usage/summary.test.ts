@@ -136,10 +136,10 @@ describe('usageSummary ranges', () => {
   });
 
   it('today follows the configured timezone', () => {
-    // 2026-11-19T07:30Z is Nov 18 23:30 in Vancouver (UTC-8), so it is not "today" at noon Vancouver time.
+    // 2026-11-19T07:30Z is Nov 18 23:30 in Los Angeles (UTC-8), so it is not "today" at noon Los Angeles time.
     const events = [tool('2026-11-19T07:30:00.000Z')];
     const now = new Date('2026-11-19T20:00:00.000Z');
-    expect(usageSummary(events, now, 'today', 'America/Vancouver').mcp.calls).toBe(0);
+    expect(usageSummary(events, now, 'today', 'America/Los_Angeles').mcp.calls).toBe(0);
     expect(usageSummary(events, now, 'today', 'UTC').mcp.calls).toBe(1);
   });
 });
@@ -218,18 +218,18 @@ describe('today window boundaries', () => {
     expect(calls([tool('2026-11-20T00:00:00.000Z')], now, 'UTC')).toBe(0);
   });
 
-  it('the same holds at Vancouver midnight (08:00Z in November)', () => {
+  it('the same holds at Los Angeles midnight (08:00Z in November)', () => {
     const now = '2026-11-19T20:00:00.000Z';
-    expect(calls([tool('2026-11-19T08:00:00.000Z')], now, 'America/Vancouver')).toBe(1);
-    expect(calls([tool('2026-11-19T07:59:59.999Z')], now, 'America/Vancouver')).toBe(0);
+    expect(calls([tool('2026-11-19T08:00:00.000Z')], now, 'America/Los_Angeles')).toBe(1);
+    expect(calls([tool('2026-11-19T07:59:59.999Z')], now, 'America/Los_Angeles')).toBe(0);
   });
 
-  it('a Vancouver fall-back day lasts 25 hours', () => {
+  it('a Los Angeles fall-back day lasts 25 hours', () => {
     const now = '2026-11-01T20:00:00.000Z';
-    expect(calls([tool('2026-11-01T07:00:00.000Z')], now, 'America/Vancouver')).toBe(1);
-    expect(calls([tool('2026-11-01T06:59:59.999Z')], now, 'America/Vancouver')).toBe(0);
-    expect(calls([tool('2026-11-02T07:59:59.999Z')], now, 'America/Vancouver')).toBe(1);
-    expect(calls([tool('2026-11-02T08:00:00.000Z')], now, 'America/Vancouver')).toBe(0);
+    expect(calls([tool('2026-11-01T07:00:00.000Z')], now, 'America/Los_Angeles')).toBe(1);
+    expect(calls([tool('2026-11-01T06:59:59.999Z')], now, 'America/Los_Angeles')).toBe(0);
+    expect(calls([tool('2026-11-02T07:59:59.999Z')], now, 'America/Los_Angeles')).toBe(1);
+    expect(calls([tool('2026-11-02T08:00:00.000Z')], now, 'America/Los_Angeles')).toBe(0);
   });
 
   it('a Vancouver spring-forward day lasts 23 hours', () => {
@@ -250,8 +250,8 @@ describe('today window boundaries', () => {
 
   it('usageToday uses the same window', () => {
     const now = new Date('2026-11-01T20:00:00.000Z');
-    expect(usageToday([tool('2026-11-02T07:59:59.999Z')], now, 'America/Vancouver')).not.toBeNull();
-    expect(usageToday([tool('2026-11-02T08:00:00.000Z')], now, 'America/Vancouver')).toBeNull();
+    expect(usageToday([tool('2026-11-02T07:59:59.999Z')], now, 'America/Los_Angeles')).not.toBeNull();
+    expect(usageToday([tool('2026-11-02T08:00:00.000Z')], now, 'America/Los_Angeles')).toBeNull();
   });
 
   it('an unknown zone falls back to UTC rather than throwing', () => {
