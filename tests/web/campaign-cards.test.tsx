@@ -34,7 +34,6 @@ describe('Campaigns cards', () => {
     expect(html).toContain('data-campaign-card="c1"');
     expect(html).toContain('role="progressbar"');
     expect(html).toContain('aria-valuenow="0"');
-    // A count of zero says nothing, so only the targets count is listed.
     expect(html).toContain('>targets<');
     expect(html).not.toContain('>contacted<');
   });

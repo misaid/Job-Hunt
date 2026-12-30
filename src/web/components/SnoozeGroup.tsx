@@ -3,7 +3,6 @@ import { SNOOZE_CHOICES } from '@/lib/outreach';
 export interface SnoozeGroupProps {
   disabled: boolean;
   onSnooze: (days: number) => void;
-  /** One button that opens the choices, for a row that also holds the main action. */
   menu?: boolean;
 }
 

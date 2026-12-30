@@ -17,6 +17,8 @@ import { countBy } from '@/lib/count-by';
 import { useToggle } from '@/lib/use-toggle';
 import type { CampaignDetailPayload } from '../../shared/api-contract';
 
+const degreeLabel = (degree: number | null): string | null => (degree === null ? null : `${degree}${degree === 1 ? 'st' : degree === 2 ? 'nd' : 'rd'} degree`);
+
 export interface CampaignDetailProps {
   payload: CampaignDetailPayload;
   onBack: () => void;
@@ -145,20 +147,20 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
               {soleJob !== undefined && campaign.status === 'active' ? null : <Chip label={statusLabel(campaign.status)} kind={`status-${campaign.status}`} />}
               {soleJob === undefined ? null : <Chip label={statusLabel(soleJob.status)} kind={`status-${soleJob.status}`} />}
               {archived ? <Chip label="Archived" kind="status-closed" /> : null}
-              <p className="text-sm tabular-nums text-ink-muted">
+              <p className="text-balance text-sm tabular-nums text-ink-muted">
                 {[
                   `${formatCount(campaign.targets)} ${campaign.targets === 1 ? 'target' : 'targets'}`,
                   `${formatCount(campaign.contacted)} contacted`,
                   `${formatCount(campaign.accepted)} accepted`,
                   `${formatCount(campaign.replied)} replied`,
                   campaign.topScore === null ? null : `top score ${formatCount(campaign.topScore)}`,
-                ].filter(Boolean).join('\u00a0· ')}
+                ].filter(Boolean).map((part) => part!.replace(/ /g, '\u00a0')).join('\u00a0· ')}
               </p>
             </div>
             {archiveError === null ? null : <p role="alert" className="mt-1.5 text-xs text-destructive">{archiveError}</p>}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs max-md:w-full max-md:gap-x-4 max-md:border-t max-md:border-line max-md:pt-1">
-            {soleJob === undefined || onOpenJob === undefined ? null : <Button type="button" variant="link" size="sm" className={`${NAV_LINK} h-auto p-0 no-underline`} onClick={() => onOpenJob(soleJob.id)}><Briefcase className="h-3 w-3" aria-hidden="true" />Open job</Button>}
+            {soleJob === undefined || onOpenJob === undefined ? null : <Button type="button" variant="link" size="sm" className={`${NAV_LINK} h-auto p-0 text-sm no-underline`} onClick={() => onOpenJob(soleJob.id)}><Briefcase className="h-3 w-3" aria-hidden="true" />Open job</Button>}
             <Button type="button" variant="ghost" size="sm" data-archive-campaign={campaign.id} onClick={() => { void setArchived(!archived); }}>
               {archived ? <ArchiveRestore className="h-3 w-3" aria-hidden="true" /> : <Archive className="h-3 w-3" aria-hidden="true" />}
               {archived ? 'Restore' : 'Archive'}
@@ -244,15 +246,15 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
             <Table className="table-fixed text-sm">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="h-8 px-2 text-xs md:w-[25%]">name</TableHead>
+                  <TableHead className="h-8 px-2 text-xs md:w-[30%] xl:w-[25%]">name</TableHead>
                   <TableHead className="hidden h-8 w-[27%] px-2 text-xs md:table-cell">headline</TableHead>
                   {oneCompany ? null : <TableHead className="hidden h-8 w-[14%] px-2 text-xs md:table-cell">company</TableHead>}
-                  <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
-                  <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
+                  <TableHead className="hidden h-8 w-[6%] px-2 text-xs xl:table-cell">degree</TableHead>
+                  <TableHead className="hidden h-8 w-[9%] px-2 text-xs xl:table-cell">relationship</TableHead>
                   {manyJobs ? <TableHead className="hidden h-8 w-[12%] px-2 text-xs md:table-cell">best for</TableHead> : null}
-                  <TableHead className="h-8 w-24 px-2 text-xs max-md:hidden md:w-[10%]">status</TableHead>
-                  <TableHead className="h-8 w-12 px-2 text-right text-xs md:w-[5%]">score</TableHead>
-                  <TableHead className={phone ? 'hidden' : 'h-8 w-16 px-1 text-xs md:w-[4%]'} />
+                  <TableHead className="h-8 w-28 px-2 text-xs max-md:hidden">status</TableHead>
+                  <TableHead className="h-8 w-12 px-2 text-right text-xs">score</TableHead>
+                  <TableHead className={phone ? 'hidden' : 'h-8 w-16 px-1 text-xs'} />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -286,7 +288,10 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                         <>
                           <span className="block truncate pl-11 text-xs text-ink-muted md:hidden">{target.headline}</span>
                           <span className="block truncate pl-11 text-xs text-muted-foreground md:hidden">
-                            {[target.company, target.degree === null ? null : `${target.degree}${target.degree === 1 ? 'st' : target.degree === 2 ? 'nd' : 'rd'} degree`, target.relationship === 'none' ? null : statusLabel(target.relationship)].filter(Boolean).join(' · ')}
+                            {[target.company, degreeLabel(target.degree), target.relationship === 'none' ? null : statusLabel(target.relationship)].filter(Boolean).join(' · ')}
+                          </span>
+                          <span className="hidden truncate pl-11 text-xs text-muted-foreground md:block xl:hidden">
+                            {[degreeLabel(target.degree)?.replace(' degree', ''), target.relationship === 'none' ? null : statusLabel(target.relationship)].filter(Boolean).join(' · ')}
                           </span>
                         </>
                       )}
@@ -299,8 +304,8 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                       <span className="block truncate" title={target.company}>{target.company}</span>
                     </TableCell>
                     )}
-                    <TableCell className="hidden px-2 py-2.5 lg:table-cell">{target.degree === null ? null : String(target.degree)}</TableCell>
-                    <TableCell className="hidden px-2 py-2.5 lg:table-cell">{target.relationship === 'none' ? null : statusLabel(target.relationship)}</TableCell>
+                    <TableCell className="hidden px-2 py-2.5 xl:table-cell">{target.degree === null ? null : String(target.degree)}</TableCell>
+                    <TableCell className="hidden px-2 py-2.5 xl:table-cell">{target.relationship === 'none' ? null : statusLabel(target.relationship)}</TableCell>
                     {manyJobs ? (
                       <TableCell className="hidden max-w-0 px-2 py-2.5 md:table-cell">
                         <span className="block truncate" title={jobTitle(target.bestJobId)}>{jobTitle(target.bestJobId)}</span>

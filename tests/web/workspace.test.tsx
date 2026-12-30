@@ -15,7 +15,6 @@ const detail = (id: string) => ({
 
 beforeEach(() => {
   window.location.hash = '';
-  // A wide window: the min-width query matches, the phone's max-width one does not.
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.startsWith('(min-width: 1024px)'), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     const url = String(input).split('?')[0] as string;

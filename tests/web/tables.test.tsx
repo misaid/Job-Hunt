@@ -85,7 +85,6 @@ describe('People', () => {
     for (const header of ['Name', 'headline', 'company', 'relationship', 'status', 'score']) {
       expect(html).toContain(`>${header}<`);
     }
-    // Degree shares the relationship column.
     expect(html).toContain('>2nd<');
     expect(html).toContain('https://www.linkedin.com/in/dana-reed');
   });

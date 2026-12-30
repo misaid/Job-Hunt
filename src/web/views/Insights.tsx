@@ -151,7 +151,7 @@ export default function Insights(props: InsightsProps) {
 
   return (
     <div className="page-stack">
-      <div className="enter-stagger grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="enter-stagger grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
         <NeedYouKpi count={needYou} queued={queued} rows={payload.attention} />
         <Kpi id="sent" label="People contacted" icon={Send} value={totals.sent} format={formatCount} sub={discovered > 0 ? `of ${formatCount(discovered)} found` : undefined} />
         <Kpi

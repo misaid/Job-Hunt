@@ -27,7 +27,6 @@ const STAGE_ICONS: Record<VariantStage, typeof UserPlus> = {
 
 const STAGE_ORDER: VariantStage[] = ['connection_note', 'first_message', 'follow_up'];
 
-/** A part of the example that changes per person. */
 const Slot = ({ children }: { children: string }) => <span className="rounded bg-surface-2 px-1.5 py-0.5 text-sm text-ink-muted">{children}</span>;
 
 export default function Variants({ payload }: VariantsProps) {

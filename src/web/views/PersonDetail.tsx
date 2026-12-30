@@ -245,7 +245,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
           href={person.profileUrl}
           rel="noreferrer noopener"
           target="_blank"
-          className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11 max-md:order-3 max-md:self-center max-md:px-2 lg:min-h-9"
+          className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11 max-md:order-3 max-md:self-center max-md:px-2 md:min-h-9"
         >
           Profile
           <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -262,7 +262,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
       {actions === undefined ? null : (
         <details className="filter-menu shrink-0 max-md:order-4" {...(actions.busy === null ? {} : { open: true })}>
           <summary>Actions</summary>
-          <div className="filter-menu-pop w-max"><ActionBar actions={actions} relationship={person.relationship} status={person.status} browserBusy={browserBusy} /></div>
+          <div className="filter-menu-pop w-max max-md:!left-auto max-md:right-0"><ActionBar actions={actions} relationship={person.relationship} status={person.status} browserBusy={browserBusy} /></div>
         </details>
       )}
       </div>
@@ -498,7 +498,6 @@ function ChainStepCard({ step, at, campaign, showCampaign, onOpenCampaign }: Cha
   return (
     <div data-tone={step.kind} className={text === null || text.trim() === '' ? '[&>div]:justify-center [&>div>span]:ml-0 [&>p]:text-center' : undefined}>
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        {/* A message bubble speaks for itself; a system event is one quiet line. */}
         <span className={text !== null && text.trim() !== '' && (step.kind === 'message' || step.kind === 'reply' || step.kind === 'external') && !failed && !draftOnly ? 'sr-only' : 'text-xs text-ink-muted'}>{stepTitle(step)}</span>
         {status === null ? null : (
           <Chip

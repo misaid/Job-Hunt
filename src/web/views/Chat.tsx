@@ -116,7 +116,6 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
   return (
     <LayoutGroup id="chat-motion">
       <section className="page-stack">
-      {/* A wide screen keeps the view switch in the chat list, so the conversation starts at the top. */}
       {!isPhone && view === 'chat' ? null : (
         <div className="surface-card page-bar text-sm text-ink-muted">
           <Segmented label="Chat view" value={view} options={[['chat', 'Chat'], ['changes', 'Changes']]} onChange={setView} />

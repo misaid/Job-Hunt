@@ -102,7 +102,6 @@ export default function App() {
   const brand = useBrand();
   const [initial] = useState(() => parseHash(window.location.hash));
   const [tab, setTab] = useState<Tab>(initial.tab);
-  // "Open Settings" in the chat means the chat connection, not the first pane.
   const [settingsPane, setSettingsPane] = useState<'limits' | 'chat'>('limits');
   // A palette "New chat" remounts Chat even when the tab was already open, resetting its Changes view and thread key.
   const [newChatNonce, setNewChatNonce] = useState(0);
@@ -112,7 +111,6 @@ export default function App() {
   const shownTab = useDeferredValue(tab);
   const wide = useIsWide();
   const workspace = wide && !phone;
-  // People and Campaigns can still be shown as full tables (export, paging, archive).
   const [asTable, setAsTable] = useState(false);
   // Company grouping is the useful default: variant attribution only exists
   // for sends that recorded a variantId, which older rows never did.
@@ -303,7 +301,6 @@ export default function App() {
     setTab('people');
   };
 
-  // Keyed by id, so one person's page never stands in for another's while it loads.
   const campaignView = (id: string) => (
     <AsyncPanel<CampaignDetailPayload> key={id} path={`/api/campaign/${encodeURIComponent(id)}`} reloadKey={refresh} label="This campaign">
       {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onChanged={() => setSummaryTick((value) => value + 1)} onOpenPerson={openPerson} onOpenJob={setJobId} />}
@@ -325,7 +322,6 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <ActionsAvailableContext.Provider value={actionsAvailable}>
-      {/* One chat state above every tab, so a run keeps streaming while the reader moves around. */}
       <ChatProvider draftsWaiting={summary.data?.counts.pendingApprovals ?? 0}>
       <Shell
         tab={tab}
@@ -342,7 +338,7 @@ export default function App() {
         disconnected={disconnected}
         onPalette={() => setPalette('search')}
         immersive={shownTab === 'chat'}
-        detail={!workspace && ((shownTab === 'campaigns' && campaignId !== null) || (shownTab === 'people' && personId !== null))}
+        hideTitle={!workspace && ((shownTab === 'campaigns' && campaignId !== null) || (shownTab === 'people' && personId !== null))}
         workspace
         {...((workspace || (campaignId === null && personId === null)) && (shownTab === 'outreach' || shownTab === 'people' || shownTab === 'campaigns') ? { headingExtra: <><WorkspaceSwitch view={shownTab} onView={(next: WorkspaceView) => changeTab(next)} /><div id="ws-actions" className="ml-auto flex items-center gap-2" /></> } : {})}
       >
@@ -356,7 +352,7 @@ export default function App() {
           {shownTab === 'outreach' ? (
             // The summary App already polls: one request, not a second one for this view.
             <ResolvedPanel<SummaryPayload> result={summary} label="Outreach" onLoaded={onSummaryLoaded}>
-              {(payload) => <Outreach embedded rail={workspace} payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} />}
+              {(payload) => <Outreach insideWorkspace showPersonContext={workspace} payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} />}
             </ResolvedPanel>
           ) : null}
           {shownTab === 'campaigns' ? (

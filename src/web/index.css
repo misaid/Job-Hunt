@@ -105,7 +105,6 @@
   --radius-md: 0.5rem;
   --radius-lg: 0.625rem;
   --radius-xl: 0.625rem;
-  /* The text floor is 13px: meta, chips, table headers and helper copy. */
   --text-xs: 0.8125rem;
   --text-xs--line-height: 1.125rem;
 }
@@ -204,9 +203,6 @@ html { -webkit-tap-highlight-color: transparent; }
 }
 @media (min-width: 640px) { :root { --jh-gutter: 1.5rem; --jh-card-pad: 1.25rem; } }
 @media (pointer: coarse) { :root { --jh-control: 2.75rem; } }
-/*
- * App shell: from md up a one-row top bar (brand, today's goals, sections, search); on a phone a top bar and a bottom tab bar.
- */
 :root { --jh-top: 3.5rem; }
 .app-main { min-width: 0; max-width: calc(var(--jh-page) + 4rem); width: 100%; margin-inline: auto; padding: 1rem 2rem calc(2rem); }
 .page-title { font-size: 1.5rem; line-height: 2rem; font-weight: 600; color: var(--jh-ink); margin-bottom: 1.5rem; }
@@ -235,7 +231,7 @@ html { -webkit-tap-highlight-color: transparent; }
     min-height: var(--jh-top); padding: 0 1rem; background-color: var(--jh-canvas); border-bottom: 1px solid var(--jh-line);
   }
 }
-/* Narrower than a laptop the ring names go, then the age of the data. */
+@media (min-width: 768px) and (max-width: 1023px) { :root { --jh-top: 4.8125rem; } .app-side { padding-block: 0.375rem; } }
 @media (min-width: 768px) and (max-width: 1279px) { .top-goals [data-ring] small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 @media (max-width: 1535px) { .top-age { display: none; } }
 @media (max-width: 767px) {
@@ -477,7 +473,6 @@ button.say-hi-card:not(:disabled, .touch-none) {
   .job-card:hover .card-actions,
   .job-card:focus-within .card-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
 }
-/* The card's next steps. With a mouse they take the meta line's place on hover, so nothing moves and nothing shouts at rest. */
 .card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.125rem; margin-top: 0.375rem; }
 @media (min-width: 768px) and (pointer: fine) {
   .card-foot {
@@ -622,10 +617,6 @@ button.filter-chip:not(:disabled, .touch-none) {
   [data-sonner-toast].jh-toast [data-button] { height: 2.25rem; padding-inline: 1rem; }
 }
 
-/*
- * One card surface: a single hairline, no shadow. Cards are for things you can act on; a toolbar is not one, so a
- * page bar drops the surface and sits straight on the page.
- */
 .surface-card { box-shadow: 0 0 0 1px var(--jh-line); }
 .page-bar.surface-card { box-shadow: none; background: transparent; padding: 0; min-height: var(--jh-control); border-radius: 0; }
 
@@ -858,32 +849,25 @@ button.palette-option:not(:disabled, .touch-none) {
 .palette-option.is-on .palette-dot { box-shadow: inset 0 0 0 1.5px var(--jh-accent-ink); }
 .palette-option.is-on .palette-dot::after { opacity: 1; transform: scale(1); }
 
-/* Insights reads as one report: long lines of chart do not need the full window. */
-
 .settings-hub .surface-card:not(.page-bar) { box-shadow: none; border-radius: 0; padding-inline: 0; }
 .settings-hub .surface-card:not(.page-bar) + .surface-card { border-top: 1px solid var(--jh-line); }
 .settings-hub .pane-swap > * + * { border-top: 1px solid var(--jh-line); padding-top: var(--jh-stack); }
 
-/* Dark mode draws no slab under a settings or insights section: the section is the page. */
 .settings-hub .surface-card:not(.page-bar), .insights .surface-card:not(.page-bar) { background-color: transparent; }
 
-/* One page frame: a 24px title, then 24px to the content. Lists and detail pages stop at a readable width. */
 @media (min-width: 768px) {
   .page-shell:not([data-tab="board"], [data-tab="outreach"], [data-tab="chat"]) main > :not(.page-title) { max-width: 60rem; margin-inline: auto; }
   .page-shell[data-tab="settings"] main > :not(.page-title) { max-width: 42rem; }
   .page-shell[data-tab="insights"] main > :not(.page-title) { max-width: 66rem; }
 }
-/* On a phone the header names the section, so the heading is kept for screen readers only. */
 @media (max-width: 767px) {
   .page-title { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
-/* A selected segment is raised in both themes; dark needs a lighter thumb than its track. */
 [data-segment-pill="segmented"] { box-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 1px color-mix(in srgb, var(--jh-ink) 8%, transparent); }
 :root[data-theme="dark"] [data-segment-pill="segmented"] { background-color: color-mix(in srgb, var(--jh-ink) 20%, var(--jh-canvas)); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) [data-segment-pill="segmented"] { background-color: color-mix(in srgb, var(--jh-ink) 20%, var(--jh-canvas)); } }
 
-/* Disclosures: one chevron that turns, not the browser's triangle. */
 summary { list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary:not(.flex)::before, summary.flex::before {
@@ -894,7 +878,6 @@ details[open] > summary::before { rotate: 135deg; }
 
 textarea { resize: none; field-sizing: content; }
 
-/* Settings: one reading column, each section title above its fields, and each field a row: label left, a short input right. */
 .settings-hub [class*="grid-cols-[13rem"] { grid-template-columns: minmax(0, 1fr); gap: 0.875rem; }
 .settings-hub div:has(> .field) { grid-template-columns: minmax(0, 1fr); gap: 0.625rem; }
 .settings-hub .field { display: grid; grid-template-columns: minmax(0, 1fr) 9rem; align-items: center; column-gap: 1rem; row-gap: 0.125rem; }
@@ -902,13 +885,10 @@ textarea { resize: none; field-sizing: content; }
 .settings-hub .field-control { grid-column: 2; grid-row: 1 / span 2; }
 .settings-hub .field-hint { grid-column: 1; }
 @media (max-width: 767px) {
-  /* One row of sections; the fade says there are more to the right. */
   .settings-nav [role="group"] { width: 100%; background: transparent; padding-inline: 0 2rem; mask-image: linear-gradient(to right, #000 calc(100% - 2rem), transparent); }
 }
-/* A theme with no light and dark variant reserves no line for one. */
 [data-variant-slot]:not([data-variant]) { display: none; }
 
-/* Chat: an empty conversation keeps the greeting and the composer together in the middle of the column. */
 @media (min-width: 768px) {
   .chat-open[data-empty="true"] > [data-chat-transition] { flex: 0 1 19rem; margin-top: auto; }
   .chat-open[data-empty="true"] > :last-child { margin-bottom: auto; }
@@ -919,14 +899,11 @@ textarea { resize: none; field-sizing: content; }
   .chat-side .chat-list-item:hover > .chat-list-pick, .chat-side .chat-list-item:focus-within > .chat-list-pick { padding-right: 4.25rem; }
 }
 
-/* An empty heatmap cell still reads as a cell on a dark canvas. */
 :root[data-theme="dark"] [data-heat-level="0"] { box-shadow: inset 0 0 0 1px var(--jh-line); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) [data-heat-level="0"] { box-shadow: inset 0 0 0 1px var(--jh-line); } }
 
-/* A stale card keeps its actions in the flow: two of them would cover the title as a hover layer. */
 @media (min-width: 768px) and (pointer: fine) { .card-foot.card-foot-static { position: static; opacity: 1; pointer-events: auto; margin-top: 0.375rem; } }
 
-/* Selection is one quiet wash everywhere, the top bar's. */
 .settings-nav [data-segment-pill="segmented"] { border-radius: 0.625rem; background-color: color-mix(in srgb, var(--jh-ink) 9%, transparent) !important; box-shadow: none; }
 
 .chat-open .chat-col, .chat-open .chat-col ~ * { scrollbar-gutter: stable both-edges; }
@@ -936,17 +913,14 @@ textarea { resize: none; field-sizing: content; }
 .settings-hub .field:not(:has(.field-hint)) .field-control { grid-row: 1; }
 .settings-hub .field:has(input[type="number"]) { grid-template-columns: minmax(0, 1fr) 8rem; }
 
-/* A filter is a button that opens its choices. */
 .filter-menu { position: relative; }
 .filter-menu > summary { display: inline-flex; align-items: center; gap: 0.375rem; height: var(--jh-control); padding: 0 0.75rem; border-radius: 0.625rem; cursor: pointer; font-size: 0.875rem; font-weight: 500; box-shadow: inset 0 0 0 1px var(--jh-line); }
 .filter-menu > summary::before { content: none; }
 .filter-menu > summary:hover, .filter-menu[open] > summary { background-color: var(--jh-surface-2); }
 .filter-menu-pop { position: absolute; left: 0; top: calc(100% + 0.25rem); z-index: 20; display: flex; flex-direction: column; align-items: stretch; gap: 0.125rem; min-width: 12rem; padding: 0.375rem; border-radius: 0.75rem; background-color: var(--jh-surface); box-shadow: 0 0 0 1px var(--jh-line), 0 12px 24px -16px var(--jh-scrim); }
 
-/* A number field with a unit needs room for both. */
 .settings-hub .field:has(input[type="number"]) { grid-template-columns: minmax(0, 1fr) 11rem; }
 
-/* Settings are rows with a hairline between them. */
 .settings-hub .field { min-height: 3rem; padding-bottom: 0.625rem; border-bottom: 1px solid var(--jh-line); }
 .settings-hub div:has(> .field:last-child) > .field:last-child { border-bottom: 0; }
 input.switch { appearance: none; position: relative; width: 2.5rem; height: 1.5rem; flex: none; border-radius: 999px; cursor: pointer; background: color-mix(in srgb, var(--jh-ink) 22%, var(--jh-canvas)); transition: background-color 150ms var(--ease-out); }
@@ -954,21 +928,16 @@ input.switch::after { content: ""; position: absolute; top: 0.1875rem; left: 0.1
 input.switch:checked { background: var(--jh-accent); }
 input.switch:checked::after { translate: 1rem 0; }
 
-/* Every pane starts level with the first section of the settings nav. */
 .settings-hub > .pane-swap > .surface-card:first-child,
 .settings-hub > .pane-swap > :first-child .surface-card:not(.page-bar):first-child { padding-top: 0.5rem; }
 
 .filter-menu-up .filter-menu-pop { top: auto; bottom: calc(100% + 0.25rem); }
 .settings-hub .field:has(input[type="text"]) { grid-template-columns: minmax(0, 1fr) 11rem; }
-/* Outreach fills the window exactly: the panes scroll, the page does not. */
 @media (min-width: 1024px) { .page-shell[data-tab="outreach"] .app-main { padding-bottom: 0; } .outreach-pane { padding-bottom: 1rem; } }
 
-/* Numbers sit at the right edge of a short field, so the column reads as one. */
 .settings-hub .field input[type="number"] { text-align: right; }
-/* A right-aligned number stops before its unit, however long the word is. */
 .settings-hub .field .field-control:has(span) input { padding-right: 5.75rem; }
 
-/* The top bar names the page, so only the workspace draws a second bar: its view switch and actions. */
 @media (min-width: 768px) {
   .app-main { max-width: none; }
   .page-title:not(.ws-title) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -980,11 +949,10 @@ input.switch:checked::after { translate: 1rem 0; }
   .page-shell[data-tab="chat"] main > div .chat-open > header { min-height: 3.5rem; padding-inline: 2rem; border-bottom: 1px solid var(--jh-line); }
   main > :is(.detail-head, [data-detail]):first-of-type { padding-top: 0.25rem; }
 }
-/* The workspace: list, conversation, details. The panes scroll; the page does not. */
 .ws-title { gap: 1rem; }
 @media (min-width: 1024px) {
   .page-shell:not([data-tab="board"], [data-tab="outreach"], [data-tab="chat"]):has(.ws) main > :not(.page-title) { max-width: none; }
-  .page-shell:has(.ws, .outreach-split) .page-title { padding-inline: 0.75rem; }
+  .page-shell:has(.ws, .outreach-split) .page-title { padding-inline: 0.75rem 2rem; }
   .page-shell:has(.ws) .app-main { padding-bottom: 0; }
   .ws { display: grid; grid-template-columns: 20rem minmax(0, 1fr); height: calc(100dvh - var(--jh-top) - 3.25rem); min-height: 30rem; margin: -1rem -2rem 0; }
   .ws-list, .ws-main, .ws-context { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -992,7 +960,6 @@ input.switch:checked::after { translate: 1rem 0; }
   .ws-tools { position: sticky; top: 0; z-index: 1; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem 0.25rem 0.5rem; background: var(--jh-canvas); }
   .ws-main { padding: 0 2rem 2rem; }
   .ws-main > * { max-width: 64rem; margin-inline: auto; }
-  /* The list beside it is the way back. */
   .ws-main [data-back] { display: none; }
   .ws-main .detail-head { padding-top: 1.25rem; }
   .ws-context { display: none; }
@@ -1014,7 +981,6 @@ input.switch:checked::after { translate: 1rem 0; }
 .ws-row small { font-size: 0.8125rem; color: var(--jh-ink-muted); }
 .ws-empty { padding: 2rem 0.75rem; text-align: center; font-size: 0.875rem; color: var(--jh-ink-muted); }
 .ws-main .filter-bar > .contents > .relative { width: 22rem; }
-/* All three workspace views share one frame: panes start under the header, touch the window edge and run to the bottom. */
 .ws-header-actions { display: flex; align-items: center; gap: 0.5rem; }
 @media (min-width: 1024px) {
   .page-shell:has(.ws-title) .app-main { padding-bottom: 0; }
@@ -1029,42 +995,32 @@ input.switch:checked::after { translate: 1rem 0; }
 .outreach-pane [data-draft] button, .outreach-pane .filter-menu > summary { min-height: 2.25rem; }
 .ws-main .detail-head button[data-back] + * { margin-top: 0; }
 
-/* The workspace switch on a phone, under the header. */
 .ws-phone-switch { display: flex; margin-bottom: 0.75rem; }
 .ws-phone-switch > [role="group"] { flex: 1; }
 .ws-phone-switch > [role="group"] > button { flex: 1; justify-content: center; }
 .ws-phone-switch #ws-actions { margin-left: 0.5rem; }
 .ws-phone-switch #ws-actions:empty { display: none; }
 .ws-phone-switch #ws-actions .flex-1 { display: none; }
-/* The thread keeps the same gutter on both sides, so its column lines up with the composer under it. */
 .chat-open [role="log"] { scrollbar-gutter: stable both-edges; }
-/* Actions on a card start on the card's own text edge. */
 .card-foot.card-foot-static { margin-inline: 0; }
 @media (pointer: coarse) { .detail-head .filter-menu > summary { height: 2.75rem; } }
 .ws-phone-switch > [role="group"] > button { white-space: nowrap; padding-inline: 0.5rem; }
-/* The selected row is grey; its avatar and neutral pill keep an edge. */
 .ws-row[aria-current="true"] :is([data-media], .chip), .outreach-list [aria-current="true"] [data-media] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-ink) 16%, transparent); }
-/* Stacked fields under one another keep the rule between the groups too. */
 .settings-hub div:has(> .field) + div:has(> .field) { border-top: 1px solid var(--jh-line); padding-top: 0.625rem; }
 @media (pointer: coarse) { .detail-head .filter-menu { align-self: center; } .detail-head .filter-menu > summary { min-height: 2.75rem; } }
 @media (max-width: 767px) {
-  /* Both ends fade, and a chosen section stops clear of them. */
   .settings-nav [role="group"] { padding-inline: 1rem; margin-inline: -1rem; width: auto; max-width: none; scroll-padding-inline: 1.5rem; mask-image: linear-gradient(to right, transparent, #000 1rem, #000 calc(100% - 1.5rem), transparent); }
 }
-/* The person's three phone actions are one 44px row. */
 @media (max-width: 767px) { .detail-head .filter-menu { align-self: center; } .detail-head .filter-menu > summary { height: 2.75rem; } }
 
 @media (min-width: 768px) { .page-shell[data-tab="insights"] .page-stack { --jh-stack: 0.75rem; } }
 
 
-/* Chat runs to the window edges, like the Outreach workspace. */
 @media (min-width: 768px) {
   .page-shell[data-tab="chat"] .app-main:has(.chat-frame) { padding: 0; }
   .page-shell[data-tab="chat"] .chat-frame { height: calc(100dvh - var(--chat-top, var(--jh-top))); }
 }
 
-/* Without the details pane the thread needs its own gutter on the window edge. */
 @media (min-width: 1024px) and (max-width: 1279px) { .page-shell[data-tab="outreach"] [data-person-pane] { padding-right: 2rem; } }
-/* Every number field is one width, so the column of values shares both edges. */
 .settings-hub .field .field-control:has(input[type="number"]) { justify-self: end; width: 11rem; }
 .settings-hub .field .field-control:has(input[type="number"]):not(:has(span)) input { padding-inline: 0.75rem; text-align: center; }

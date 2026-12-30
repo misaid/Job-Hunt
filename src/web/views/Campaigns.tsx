@@ -143,7 +143,6 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                 className="relative flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-2 px-1 py-4 transition-colors hover:bg-surface-2/60 sm:px-3"
                 onClick={() => onOpen(campaign.campaignId)}
               >
-                {/* Only the summary dims for an archived campaign; the action links beside it stay at full contrast. */}
                 <div className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-2 ${archived ? 'opacity-60' : ''}`}>
                   <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
                     <Media kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="h-10 w-10 shrink-0 rounded-lg text-xs ring-1 ring-border" />

@@ -195,7 +195,6 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
   );
 }
 
-/** Five steps share one row, so each name is one word. */
 const STEP_NAME: Partial<Record<string, string>> = { campaign_started: 'Campaign', phone_screen: 'Screen' };
 
 function StageSteps({ status }: { status: string }) {

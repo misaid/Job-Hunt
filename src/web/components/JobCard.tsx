@@ -43,7 +43,6 @@ export interface JobCardProps {
 export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, onNudge, onReject, now }: JobCardProps) {
   const phone = useIsPhone();
   const full = stageAge(job, now ?? new Date());
-  // The column already names the stage, so the card says only how long.
   const age = full === null ? null : { ...full, text: full.text.replace(/^[^·]+· /, '') };
   const next = nextStage(job.status);
   const nextName = STAGES.find((stage) => stage.id === next)?.name;

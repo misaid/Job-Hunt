@@ -6,7 +6,6 @@ import type { PersonDetailPayload } from '../../shared/api-contract';
 
 const ordinal = (n: number): string => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : 'rd'}`;
 
-/** The workspace's right pane: what you want to know about the person while you write to them. Read only. */
 export function PersonContext({ personId, onOpenPerson }: { personId: string; onOpenPerson?: (personId: string) => void }) {
   const { data } = useEndpoint<PersonDetailPayload>(`/api/person/${encodeURIComponent(personId)}`, 0);
   if (data === null) return <aside aria-label="Details" className="ws-context" />;

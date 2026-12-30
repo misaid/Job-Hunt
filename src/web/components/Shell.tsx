@@ -30,13 +30,10 @@ interface ShellProps {
   disconnected?: boolean;
   onPalette?: () => void;
   immersive?: boolean;
-  /** A detail page draws its own heading, so the section title is kept for screen readers only. */
-  detail?: boolean;
+  hideTitle?: boolean;
   /** A send is in flight: the other sections stay put until it finishes, so its outcome is not lost to another view. */
   navLocked?: boolean;
-  /** The wide workspace: Campaigns and People are views inside Outreach, so they leave the top bar. */
   workspace?: boolean;
-  /** Sits beside the page title. */
   headingExtra?: ReactNode;
   children: ReactNode;
 }
@@ -69,7 +66,6 @@ const RING_LABELS = [['applied', 'Applied'], ['invites', 'Invites'], ['messages'
 const TAB_ICON: Record<Tab, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, chat: MessageCircle, settings: Settings };
 const PHONE_TABS: readonly Tab[] = ['board', 'outreach', 'chat', 'insights'];
 const MORE_TABS: readonly Tab[] = ['campaigns', 'people', 'settings'];
-/** Views of Outreach once the three are one workspace. */
 const WORKSPACE_VIEWS: readonly Tab[] = ['campaigns', 'people'];
 
 function Ring({ id, label, value, goal }: { id: string; label: string; value: number; goal: number }) {
@@ -157,7 +153,7 @@ function MoreSheet({ current, items, onPick, onClose, locked, actions }: { curre
   );
 }
 
-export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, immersive = false, detail = false, navLocked = false, workspace = false, headingExtra, children }: ShellProps) {
+export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, refreshing = false, theme, onTheme, goals, nextInterview, browserQueue, disconnected = false, onPalette, immersive = false, hideTitle = false, navLocked = false, workspace = false, headingExtra, children }: ShellProps) {
   const nav = useRef<HTMLElement>(null);
   const brand = useBrand();
   const refreshElapsed = useSlowLoad(refreshing);
@@ -168,7 +164,6 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
   const moreLabel = hiddenActive ? TABS.find(({ id }) => id === tab)?.label ?? 'More' : 'More';
   const inWorkspace = workspace && (tab === 'outreach' || tab === 'people' || tab === 'campaigns');
   const title = TABS.find((entry) => entry.id === (inWorkspace ? 'outreach' : tab))?.label;
-  // Today's goals sit in the top bar; a phone has room for them only where the day is planned and reviewed.
   const phoneGoalsHere = tab === 'board' || tab === 'insights';
   useEffect(() => { setMoreOpen(false); }, [tab]);
 
@@ -311,7 +306,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
       <div className="app-main">
         {disconnected ? <DisconnectedBanner /> : null}
         <main id="main" tabIndex={-1} className="outline-none">
-          {headingExtra === undefined ? <h1 className={detail || immersive ? 'sr-only' : 'page-title'}>{title}</h1> : isPhone ? (
+          {headingExtra === undefined ? <h1 className={hideTitle || immersive ? 'sr-only' : 'page-title'}>{title}</h1> : isPhone ? (
             <><h1 className="page-title">{title}</h1><div className="ws-phone-switch">{headingExtra}</div></>
           ) : (
             <div className="page-title ws-title"><h1>{title}</h1>{headingExtra}</div>

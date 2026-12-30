@@ -49,13 +49,11 @@ export interface OutreachProps {
   /** What holds the browser right now (the polled browser queue), or null. The checks wait while it is set; a send does not. */
   browserBusy?: string | null;
   onSendingChange?: (sending: boolean) => void;
-  /** Inside the workspace: People is its own view there, so Focused/All is gone, and a details pane joins the right. */
-  embedded?: boolean;
-  /** Room for the details pane beside the conversation. */
-  rail?: boolean;
+  insideWorkspace?: boolean;
+  showPersonContext?: boolean;
 }
 
-export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, initialPersonId = null, memory: sharedMemory, triage: sharedTriage, onTriageChange, browserBusy = null, onSendingChange: reportSending, embedded = false, rail = false }: OutreachProps) {
+export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, initialPersonId = null, memory: sharedMemory, triage: sharedTriage, onTriageChange, browserBusy = null, onSendingChange: reportSending, insideWorkspace = false, showPersonContext = false }: OutreachProps) {
   // People snoozed from this screen, kept for the empty state and its Undo. The server hides them too; this hides them at once.
   const [snoozed, setSnoozed] = useState<ReadonlyMap<string, { name: string; until: string }>>(new Map());
   const [woken, setWoken] = useState<ReadonlySet<string>>(new Set());
@@ -70,7 +68,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const [picked, setPicked] = useState<string | null>(initialPersonId);
   const phone = useIsPhone();
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => { setHeaderSlot(embedded ? document.getElementById('ws-actions') : null); }, [embedded, phone]);
+  useLayoutEffect(() => { setHeaderSlot(insideWorkspace ? document.getElementById('ws-actions') : null); }, [insideWorkspace, phone]);
   const inHeader = (node: React.JSX.Element): React.ReactNode => (headerSlot === null ? node : createPortal(node, headerSlot));
   const [detailOpen, setDetailOpen] = useState(initialPersonId !== null);
   const pushed = useRef(false);
@@ -273,11 +271,11 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     <div className="page-stack">
       <NotificationsStrip />
       {phone ? (
-        inHeader(<PhoneToolbar embedded={embedded} mode={mode} onMode={setMode} count={directory.length} checking={checking} readonly={checksReadonly} busyLabel={browserBusy} sending={sending} onCheck={(kind) => { void runCheck(kind); }} />)
+        inHeader(<PhoneToolbar insideWorkspace={insideWorkspace} mode={mode} onMode={setMode} count={directory.length} checking={checking} readonly={checksReadonly} busyLabel={browserBusy} sending={sending} onCheck={(kind) => { void runCheck(kind); }} />)
       ) : inHeader(
       <div className={headerSlot === null ? 'surface-card page-bar gap-x-5 text-sm text-ink-muted sm:gap-x-6' : 'ws-header-actions'}>
-        {embedded ? null : <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={setMode} />}
-        {embedded ? null : <motion.span
+        {insideWorkspace ? null : <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={setMode} />}
+        {insideWorkspace ? null : <motion.span
           data-testid="directory-size"
           initial={false}
           aria-hidden={mode !== 'all'}
@@ -352,7 +350,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
               ) : null}
             </>
           ) : (
-          <div className={triage && mode === 'focused' ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : `outreach-split grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-0 xl:grid-cols-[20rem_minmax(0,1fr)]${rail ? ' xl:!grid-cols-[20rem_minmax(0,1fr)_18rem]' : ''}`}>
+          <div className={triage && mode === 'focused' ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : `outreach-split grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-0 xl:grid-cols-[20rem_minmax(0,1fr)]${showPersonContext ? ' xl:!grid-cols-[20rem_minmax(0,1fr)_18rem]' : ''}`}>
             {mode === 'all' ? (
               <AllDirectory
                 rows={directory}
@@ -367,7 +365,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
             <div ref={paneRef} data-person-pane className="min-w-0">
               {paneFor(current)}
             </div>
-            {rail && !triage ? <PersonContext key={current.personId} personId={current.personId} {...(onOpenPerson === undefined ? {} : { onOpenPerson })} /> : null}
+            {showPersonContext && !triage ? <PersonContext key={current.personId} personId={current.personId} {...(onOpenPerson === undefined ? {} : { onOpenPerson })} /> : null}
           </div>
           )}
         </>
@@ -507,7 +505,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                   return (
                     // The row animates on the wrapper; the button inside stays a plain element, so its
                     // CSS press transition never fights motion's inline transform.
-                    <motion.div key={entry.personId} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: 60 }} className="w-[13.5rem] shrink-0 snap-start scroll-ml-2 lg:w-auto">
+                    <motion.div key={entry.personId} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, x: 60 }} className="w-[14.5rem] shrink-0 snap-start scroll-ml-2 lg:w-auto">
                       <button
                         type="button"
                         aria-current={on ? 'true' : undefined}
@@ -550,7 +548,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
 
 interface PhonePane { onBack: () => void; position: number; count: number; onStep: (delta: 1 | -1) => void }
 
-function PhoneToolbar({ embedded, mode, onMode, count, checking, readonly, busyLabel, sending, onCheck }: { embedded: boolean;
+function PhoneToolbar({ insideWorkspace, mode, onMode, count, checking, readonly, busyLabel, sending, onCheck }: { insideWorkspace: boolean;
   mode: 'focused' | 'all'; onMode: (next: 'focused' | 'all') => void; count: number;
   checking: 'inbox' | 'accepted' | null; readonly: boolean; busyLabel: string | null; sending: boolean; onCheck: (kind: 'inbox' | 'accepted') => void;
 }) {
@@ -560,7 +558,7 @@ function PhoneToolbar({ embedded, mode, onMode, count, checking, readonly, busyL
     checking === kind ? 'Checking…' : busyLabel !== null && checking === null ? browserBusyText(busyLabel) : kind === 'inbox' ? 'Reads LinkedIn for new replies.' : 'Finds who accepted your invites.';
   return (
     <div className="flex items-center gap-2">
-      {embedded ? null : <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={onMode} />}
+      {insideWorkspace ? null : <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={onMode} />}
       {mode === 'all' ? <span data-testid="directory-size" className="whitespace-nowrap text-xs tabular-nums text-ink-muted"><b className="text-ink">{count}</b> people</span> : null}
       <span className="flex-1" />
       <button type="button" aria-label="Outreach actions" aria-haspopup="dialog" aria-busy={checking !== null ? true : undefined} onClick={() => setOpen(true)} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface text-ink shadow-[0_0_0_1px_var(--jh-line)] outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-surface-2">
