@@ -33,8 +33,8 @@ function Block({ name, title, badge, children }: { name: string; title: string; 
   return (
     <div data-block={name} className="min-w-0 border-t border-line pt-4">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h4 className="text-sm font-extrabold text-ink">{title}</h4>
-        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${badge === 'Exact' ? 'bg-mint-soft text-mint-ink' : 'bg-sun-soft text-sun-ink'}`}>{badge}</span>
+        <h4 className="text-sm font-semibold text-ink">{title}</h4>
+        <span className="text-xs text-ink-muted">{badge}</span>
       </div>
       {children}
     </div>
@@ -119,7 +119,7 @@ function UsageBlocks({ usage }: { usage: UsagePayload }) {
             {dashboard.map((row) => (
               <li key={row.action} className="flex items-baseline justify-between gap-3 py-1">
                 <span className="min-w-0 truncate text-ink-muted" title={row.action}>{row.action}</span>
-                <span className="tabular-nums text-ink"><b>{formatCount(row.count)}</b>{row.errors > 0 ? <span className="ml-2 rounded-full bg-coral-soft px-2 py-0.5 text-[11px] font-bold text-coral-ink">{formatCount(row.errors)} {row.errors === 1 ? 'error' : 'errors'}</span> : null}</span>
+                <span className="tabular-nums text-ink"><b>{formatCount(row.count)}</b>{row.errors > 0 ? <span className="ml-2 rounded-full bg-coral-soft px-2 py-0.5 text-xs font-medium text-coral-ink">{formatCount(row.errors)} {row.errors === 1 ? 'error' : 'errors'}</span> : null}</span>
               </li>
             ))}
           </ul>
@@ -134,12 +134,16 @@ export default function UsageCard() {
   return (
     <section id="usage-card" className="surface-card card-pad min-w-0 rounded-2xl bg-surface" aria-label="Usage">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <h3 className="card-h">Usage &amp; tokens</h3>
+        <h3 className="card-h">Usage</h3>
         <Segmented<UsageRange> label="Usage range" value={range} onChange={setRange} options={RANGES} />
       </div>
       <AsyncPanel<UsagePayload> path={`/api/usage?range=${range}`} label="Usage" keepPrevious="usage">
         {(usage) => isEmpty(usage) ? (
-          <p className="empty text-sm text-ink-muted">Nothing recorded for this range.</p>
+          <div className="rounded-2xl border border-line px-5 py-10 text-center">
+            <p className="text-sm font-medium text-ink">Nothing recorded for this range.</p>
+            <p className="mt-1 text-sm text-ink-muted">Chat, drafting and browser actions are counted here.</p>
+            <a href="#/chat" className="mt-4 inline-flex h-9 items-center rounded-[0.625rem] px-4 text-sm font-medium text-ink shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-surface-2 pointer-coarse:h-11">Start a chat</a>
+          </div>
         ) : (
           <div className="space-y-6">
             <div className="flex justify-end">

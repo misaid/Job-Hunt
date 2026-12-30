@@ -26,7 +26,7 @@ export const STATUS_TONES: Record<string, string> = {
   'status-email_required': SUN,
   'status-rejected': CORAL,
   'status-campaign_started': SKY,
-  'status-new': SKY,
+  'status-new': MUTED,
   'status-none': MUTED,
   'status-running': ACCENT,
   'status-done': MINT,

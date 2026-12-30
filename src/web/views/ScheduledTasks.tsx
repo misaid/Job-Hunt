@@ -15,7 +15,7 @@ export function ScheduledTaskList({ tasks: all, now, compact = false }: { tasks:
         <div data-scheduled-empty className="flex items-center gap-3 rounded-2xl bg-surface-2 px-4 py-4">
           <span aria-hidden="true" className="tone-tile bg-surface text-ink-muted"><CalendarClock /></span>
           <div className="min-w-0 text-sm">
-            <p className="font-bold text-ink">Nothing is scheduled</p>
+            <p className="font-medium text-ink">Nothing is scheduled</p>
             <p className="mt-0.5 text-xs text-ink-muted">Ask Claude to schedule a routine.</p>
           </div>
         </div>
@@ -49,7 +49,7 @@ export function ScheduledTasksSection({ result, now }: { result: EndpointResult<
     <section aria-label="Scheduled tasks" data-scheduled className="surface-card card-pad grid gap-4 rounded-2xl bg-surface md:grid-cols-[13rem_minmax(0,52rem)] md:gap-8">
       <div>
         <h2 className="card-h">Scheduled tasks</h2>
-        <p className="mt-1 text-[13px] leading-snug text-ink-muted">Read-only list. Routines read and draft, never send.</p>
+        <p className="mt-1 text-sm leading-snug text-ink-muted">Read-only list. Routines read and draft, never send.</p>
       </div>
       <div className="relative min-w-0">
         {data !== null ? (
@@ -57,7 +57,7 @@ export function ScheduledTasksSection({ result, now }: { result: EndpointResult<
         ) : error !== null ? (
           <div role="status" className="flex flex-wrap items-center gap-3 rounded-2xl bg-coral-soft px-4 py-3 text-sm text-coral-ink">
             <span>Scheduled tasks could not load. {error}</span>
-            <button type="button" className="rounded-xl bg-surface px-3 py-1 text-xs font-bold text-ink" onClick={reload}>Reload tasks</button>
+            <button type="button" className="rounded-xl bg-surface px-3 py-1 text-xs font-medium text-ink" onClick={reload}>Reload tasks</button>
           </div>
         ) : (
           <div role="status" aria-busy={loading} className="skeleton space-y-2">

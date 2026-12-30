@@ -1,7 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import {
-  Building2, CheckCircle2, ChevronRight, ExternalLink, FileEdit, MessageCircle,
-  MessageSquareReply, Search, Send, StickyNote, Undo2, UserPlus, XCircle,
+  Building2, ChevronRight, ExternalLink, StickyNote,
 } from 'lucide-react';
 import { Chip } from '@/components/Chip';
 import { Media } from '@/components/Media';
@@ -18,7 +17,6 @@ import { isUndatedOutside } from '@/lib/activity';
 import { cn } from '@/lib/utils';
 import { isSchedulerSkipNote } from '../../shared/markers';
 import type { PersonDetailPayload, PersonInteractionRow } from '../../shared/api-contract';
-import type { InteractionType } from '../../types';
 
 export type { PersonActions };
 
@@ -33,24 +31,6 @@ export interface PersonDetailProps {
   browserBusy?: string | null;
   now?: Date;
 }
-
-const INTERACTION_ICONS: Record<InteractionType, ReactNode> = {
-  search: <Search className="h-3.5 w-3.5" />,
-  invite_prepared: <FileEdit className="h-3.5 w-3.5" />,
-  invite_sent: <UserPlus className="h-3.5 w-3.5" />,
-  accept_detected: <CheckCircle2 className="h-3.5 w-3.5" />,
-  message_prepared: <FileEdit className="h-3.5 w-3.5" />,
-  message_sent: <Send className="h-3.5 w-3.5" />,
-  reply_logged: <MessageSquareReply className="h-3.5 w-3.5" />,
-  reply_detected: <MessageSquareReply className="h-3.5 w-3.5" />,
-  reply_cleared: <Undo2 className="h-3.5 w-3.5" />,
-  draft_cleared: <XCircle className="h-3.5 w-3.5" />,
-  followup_cleared: <Undo2 className="h-3.5 w-3.5" />,
-  snoozed: <Undo2 className="h-3.5 w-3.5" />,
-  snooze_cleared: <Undo2 className="h-3.5 w-3.5" />,
-  note: <StickyNote className="h-3.5 w-3.5" />,
-  message_external: <Send className="h-3.5 w-3.5" />,
-};
 
 type StepKind = 'invite' | 'message' | 'external' | 'accept' | 'reply' | 'reply_cleared' | 'draft_cleared' | 'followup_cleared' | 'note';
 
@@ -185,15 +165,6 @@ function stepTitle(step: ChainStep): string {
   return 'Note';
 }
 
-function stepTone(step: ChainStep): string {
-  if (step.kind === 'reply') return 'border-transparent bg-mint-soft';
-  if (step.kind === 'accept') return 'border-transparent bg-mint-soft/50';
-  if (step.kind === 'reply_cleared' || step.kind === 'draft_cleared' || step.kind === 'followup_cleared') return 'border-dashed bg-muted/20';
-  if (step.kind === 'message' && step.sent?.outcome === 'error') return 'border-transparent bg-coral-soft';
-  if (step.kind === 'message' && step.sent === undefined) return 'border-dashed bg-muted/20';
-  return 'bg-card';
-}
-
 function stepText(step: ChainStep): string | null {
   if (step.kind === 'invite' || step.kind === 'message') {
     return step.sent?.text ?? step.prepared?.draftText ?? step.prepared?.text ?? null;
@@ -232,23 +203,25 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
   }
 
   return (
-    <div className="detail-head space-y-3">
+    <div className="detail-head @container space-y-3">
       <Button type="button" variant="link" size="sm" className="link h-auto p-0 text-xs" data-back onClick={onBack}>
         ← All people
       </Button>
 
-      <div className="surface-card flex flex-wrap items-start gap-3 rounded-2xl bg-surface p-4 max-md:p-3">
+      <div className="grid items-start gap-x-10 gap-y-6 @min-[48rem]:grid-cols-[minmax(0,1fr)_17rem]">
+      <div className="min-w-0 space-y-4">
+      <div className="flex flex-wrap items-start gap-3 border-b border-line pb-4">
         <Media kind="person" mediaKey={person.mediaKey} label={person.name} className="h-12 w-12 text-sm ring-1 ring-border" />
-        <div className="min-w-0 flex-1 max-md:basis-[calc(100%-3.75rem)]">
-          <h2 className="text-xl font-extrabold leading-tight text-ink max-md:text-lg">{person.name}</h2>
+        <div className="min-w-0 flex-1 basis-[calc(100%-3.75rem)]">
+          <h2 className="text-xl font-semibold leading-tight text-ink max-md:text-lg">{person.name}</h2>
           <p className="truncate text-xs text-muted-foreground max-md:line-clamp-2 max-md:whitespace-normal">
-            {[person.headline, person.company].filter(Boolean).join(' · ')}
+            {[person.headline, person.headline.includes(person.company) || linkedCampaign?.company === person.company ? '' : person.company].filter(Boolean).join(' · ')}
           </p>
           {linkedCampaign === undefined ? null : (
             <button
               type="button"
               onClick={() => onOpenCampaign(linkedCampaign.campaignId)}
-              className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded text-left text-[11px] text-muted-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
+              className="mt-0.5 inline-flex max-w-full items-center gap-1 rounded text-left text-xs text-muted-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11"
               title="Open campaign"
             >
               <Building2 className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -256,24 +229,29 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
               <ChevronRight className="h-3 w-3 shrink-0" aria-hidden="true" />
             </button>
           )}
-          <div className="mt-2 flex flex-wrap items-center gap-1">
-            {person.score === null ? null : <Chip label={`Score ${formatCount(person.score)}`} />}
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-ink-muted">
             {person.status === null ? null : <Chip label={statusLabel(person.status)} kind={`status-${person.status}`} />}
-            {person.relationship === 'none' || statusLabel(person.relationship) === (person.status === null ? '' : statusLabel(person.status)) ? null : <Chip label={statusLabel(person.relationship)} />}
-            {person.degree === null ? null : <Chip label={`${person.degree}${person.degree === 1 ? 'st' : person.degree === 2 ? 'nd' : 'rd'} degree`} />}
+            <span>
+              {[
+                person.relationship === 'none' || statusLabel(person.relationship) === (person.status === null ? '' : statusLabel(person.status)) ? null : statusLabel(person.relationship),
+                person.degree === null ? null : `${person.degree}${person.degree === 1 ? 'st' : person.degree === 2 ? 'nd' : 'rd'} degree`,
+                person.score === null ? null : `Score ${formatCount(person.score)}`,
+              ].filter(Boolean).join(' · ')}
+            </span>
           </div>
         </div>
+        <span aria-hidden="true" className="w-12 max-md:hidden" />
         <a
           href={person.profileUrl}
           rel="noreferrer noopener"
           target="_blank"
-          className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-bold text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11 max-md:order-3 max-md:px-2"
+          className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11 max-md:order-3 max-md:self-center max-md:px-2 lg:min-h-9"
         >
           Profile
           <ExternalLink className="h-3 w-3" aria-hidden="true" />
         </a>
         {snoozedUntil === undefined ? null : (
-          <p className="flex shrink-0 items-center gap-2 rounded-xl bg-sun-soft px-3 py-1.5 text-xs font-bold text-sun-ink max-md:order-1 max-md:basis-full">
+          <p className="flex shrink-0 items-center gap-2 rounded-xl bg-sun-soft px-3 py-1.5 text-xs font-medium text-sun-ink max-md:order-1 max-md:basis-full">
             Snoozed, {backLabel(snoozedUntil, at)}
             {onWake === undefined ? null : <button type="button" className="underline underline-offset-2" onClick={onWake}>Wake now</button>}
           </p>
@@ -281,18 +259,21 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
         {onReply === undefined ? null : (
           <Button type="button" size="sm" className="shrink-0 max-md:order-2 max-md:h-11 max-md:flex-1" onClick={onReply}>Reply in Outreach</Button>
         )}
+      {actions === undefined ? null : (
+        <details className="filter-menu shrink-0 max-md:order-4" {...(actions.busy === null ? {} : { open: true })}>
+          <summary>Actions</summary>
+          <div className="filter-menu-pop w-max"><ActionBar actions={actions} relationship={person.relationship} status={person.status} browserBusy={browserBusy} /></div>
+        </details>
+      )}
       </div>
 
-      {actions === undefined ? null : <ActionBar actions={actions} relationship={person.relationship} status={person.status} browserBusy={browserBusy} />}
-
-      <section className="surface-card rounded-2xl bg-surface p-4">
+      <section>
         <div>
-          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-extrabold">
-              <MessageCircle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-sm font-semibold">
               Conversation
             </h3>
-            {chain.length < TALLY_FROM || tally === '' ? null : <p className="text-[11px] text-muted-foreground">{tally}</p>}
+            {chain.length < TALLY_FROM || tally === '' ? null : <p className="text-xs text-muted-foreground">{tally}</p>}
           </div>
           {chain.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">No activity yet.</p>
@@ -300,45 +281,12 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
             <div className="space-y-3">
               {days.map((day) => (
                 <section key={day.day}>
-                  <h4 className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  <h4 className="mb-2 text-center text-xs font-medium text-muted-foreground">
                     {formatDay(day.day)}
                   </h4>
-                  <ol className="space-y-2 border-l border-border pl-5">
+                  <ol className="space-y-3">
                     {day.steps.map((step) => (
-                      <li key={step.key} className="relative">
-                        <span
-                          className={cn(
-                            'absolute -left-[31px] top-1 flex h-5 w-5 items-center justify-center rounded-full ring-4 ring-card',
-                            step.kind === 'reply'
-                              ? 'bg-mint-soft text-mint-ink'
-                              : step.kind === 'message' && step.sent?.outcome === 'error'
-                                ? 'bg-coral-soft text-coral-ink'
-                                : step.kind === 'accept'
-                                  ? 'bg-mint-soft text-mint-ink'
-                                  : 'bg-muted text-muted-foreground',
-                          )}
-                          aria-hidden="true"
-                        >
-                          {step.kind === 'reply'
-                            ? INTERACTION_ICONS.reply_logged
-                            : step.kind === 'external'
-                              ? INTERACTION_ICONS.message_external
-                              : step.kind === 'accept'
-                              ? INTERACTION_ICONS.accept_detected
-                              : step.kind === 'reply_cleared'
-                                ? INTERACTION_ICONS.reply_cleared
-                                : step.kind === 'draft_cleared'
-                                  ? INTERACTION_ICONS.draft_cleared
-                                  : step.kind === 'followup_cleared'
-                                    ? INTERACTION_ICONS.followup_cleared
-                                    : step.kind === 'note'
-                                      ? INTERACTION_ICONS.note
-                                      : step.prepared !== undefined
-                                        ? INTERACTION_ICONS[step.prepared.type]
-                                        : step.sent !== undefined
-                                          ? INTERACTION_ICONS[step.sent.type]
-                                          : INTERACTION_ICONS.note}
-                        </span>
+                      <li key={step.key}>
                         <ChainStepCard
                           step={step}
                           at={at}
@@ -356,9 +304,11 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
         </div>
       </section>
 
-      <section className="surface-card rounded-2xl bg-surface p-4">
+      </div>
+      <div className="min-w-0 space-y-6 @min-[48rem]:sticky @min-[48rem]:top-6">
+      <section className={campaigns.length === 1 && linkedCampaign !== undefined ? 'hidden' : undefined}>
         <div>
-          <h3 className="mb-2 text-sm font-extrabold">Campaigns</h3>
+          <h3 className="mb-1 text-sm font-semibold">Campaigns</h3>
           {campaigns.length === 0 ? (
             <p className="empty text-xs text-muted-foreground">Not in any campaign yet.</p>
           ) : (
@@ -368,7 +318,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
                   <button
                     type="button"
                     onClick={() => onOpenCampaign(row.campaignId)}
-                    className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-1 py-2 text-left hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg py-2 text-left hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                   >
                     <span className="min-w-0 flex-1 basis-40">
                       <b className="block truncate text-ink">{row.company}</b>
@@ -393,7 +343,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
             <button
               type="button"
               disabled={actions.busy !== null}
-              className="rounded font-bold text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 pointer-coarse:min-h-11"
+              className="rounded font-medium text-accent-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50 pointer-coarse:min-h-11"
               onClick={() => { setNoteDraft(''); setEditingNote(true); }}
             >
               Add note
@@ -401,9 +351,9 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
           )}
         </p>
       ) : (
-        <section className="surface-card rounded-2xl bg-surface p-4">
+        <section className="border-t border-line pt-4">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-extrabold">
+            <h3 className="flex items-center gap-2 text-sm font-semibold">
               <StickyNote className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               Notes
             </h3>
@@ -456,10 +406,10 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
       )}
 
       {scoreBreakdown === null ? null : (
-        <section className="surface-card rounded-2xl bg-surface p-4">
-          <div>
-            <h3 className="mb-2 text-sm font-extrabold">Score breakdown</h3>
-            <ul className="max-w-xs space-y-1.5">
+        <details open className="border-t border-line pt-4">
+          <summary className="flex cursor-pointer items-center text-sm font-semibold">Score breakdown</summary>
+          <div className="mt-2">
+            <ul className="space-y-1.5 lg:max-w-xs">
               {SCORE_PARTS.map((part) => {
                 const value = scoreBreakdown[part.key];
                 const deduction = part.key === 'unknownTitlePenalty' && value > 0;
@@ -478,8 +428,10 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
               </li>
             </ul>
           </div>
-        </section>
+        </details>
       )}
+      </div>
+      </div>
     </div>
   );
 }
@@ -498,7 +450,7 @@ function ActionBar({ actions, relationship, status, browserBusy }: { actions: Pe
       ? [{ busy: 'accepted', label: 'Check if accepted', running: 'Checking…', run: actions.onCheckAccepted }]
       : [];
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-col items-stretch gap-2">
       {checks.map((check) => {
         const running = actions.busy === check.busy;
         // A running check is what holds the browser: it reads "Checking…", not "busy".
@@ -540,15 +492,14 @@ function ChainStepCard({ step, at, campaign, showCampaign, onOpenCampaign }: Cha
     ? (step.unsentCount ?? 1) > 1 ? `${step.unsentCount} drafts · never sent` : 'Never sent'
     : failed
       ? 'Failed'
-      : step.sent !== undefined
-        ? 'Sent'
-        : null;
+      : null;
   const draftOnly = step.kind === 'message' && step.sent === undefined;
 
   return (
-    <div className={cn('rounded-lg border p-2.5', stepTone(step))}>
+    <div data-tone={step.kind} className={text === null || text.trim() === '' ? '[&>div]:justify-center [&>div>span]:ml-0 [&>p]:text-center' : undefined}>
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <span className="text-xs font-semibold">{stepTitle(step)}</span>
+        {/* A message bubble speaks for itself; a system event is one quiet line. */}
+        <span className={text !== null && text.trim() !== '' && (step.kind === 'message' || step.kind === 'reply' || step.kind === 'external') && !failed && !draftOnly ? 'sr-only' : 'text-xs text-ink-muted'}>{stepTitle(step)}</span>
         {status === null ? null : (
           <Chip
             label={status}
@@ -559,17 +510,17 @@ function ChainStepCard({ step, at, campaign, showCampaign, onOpenCampaign }: Cha
           <button
             type="button"
             onClick={() => onOpenCampaign(campaign.campaignId)}
-            className="inline-flex max-w-full items-center gap-0.5 truncate rounded text-[11px] text-muted-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            className="inline-flex max-w-full items-center gap-0.5 truncate rounded text-xs text-muted-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
             title={`Open ${campaign.company} campaign`}
           >
             {campaign.company}
           </button>
         ) : null}
-        <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{isUndated(step) ? 'date unknown' : formatAge(step.at, at)}</span>
+        <span className={cn('shrink-0 text-xs text-muted-foreground', step.kind !== 'reply' && 'ml-auto')}>{isUndated(step) ? 'date unknown' : <time dateTime={step.at} title={formatAge(step.at, at)}>{new Date(step.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</time>}</span>
       </div>
       {text === null || text.trim() === '' ? (
         step.kind === 'invite' && step.sent !== undefined ? (
-          <p className="mt-1 text-[11px] text-muted-foreground">Sent without a note.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Sent without a note.</p>
         ) : null
       ) : (
         <Bubble
@@ -585,10 +536,10 @@ function ChainStepCard({ step, at, campaign, showCampaign, onOpenCampaign }: Cha
         />
       )}
       {failed && step.sent?.error !== null && step.sent?.error !== undefined ? (
-        <p className="mt-1 text-[11px] text-coral-ink">{step.sent.error}</p>
+        <p className="mt-1 text-xs text-coral-ink">{step.sent.error}</p>
       ) : null}
       {step.unsentCount !== undefined && step.unsentCount > 1 ? (
-        <p className="mt-1 text-[11px] text-muted-foreground">
+        <p className="mt-1 text-xs text-muted-foreground">
           Showing the latest of {step.unsentCount} drafts.
         </p>
       ) : null}
@@ -602,20 +553,21 @@ function Bubble({ text, tone, label }: { text: string; tone: 'sent' | 'reply' | 
   return (
     <div
       className={cn(
-        'mt-1.5 rounded-lg border px-2.5 py-2',
+        'mt-1.5 w-fit max-w-[85%] rounded-2xl border px-3.5 py-2.5',
+        tone !== 'reply' && 'ml-auto',
         tone === 'reply'
-          ? 'border-transparent bg-mint-soft'
+          ? 'border-line'
           : tone === 'failed'
             ? 'border-transparent bg-coral-soft'
             : tone === 'draft'
-              ? 'border-dashed bg-background/60'
-              : 'border-primary/15 bg-primary/[0.04]',
+              ? 'border-dashed border-line'
+              : 'border-transparent bg-surface-2',
       )}
     >
-      <p className={cn('mb-0.5 text-[11px] font-bold uppercase tracking-wide', tone === 'reply' ? 'text-mint-ink' : tone === 'failed' ? 'text-coral-ink' : 'text-muted-foreground')}>{label}</p>
+      <p className={tone === 'draft' || tone === 'failed' ? cn('mb-0.5 text-xs font-medium', tone === 'failed' ? 'text-coral-ink' : 'text-muted-foreground') : 'sr-only'}>{label}</p>
       <p
         className={cn(
-          'whitespace-pre-wrap text-[11px] leading-relaxed',
+          'whitespace-pre-wrap text-sm leading-6',
           expanded ? '' : 'line-clamp-4',
           tone === 'draft' ? 'text-muted-foreground' : undefined,
         )}
@@ -627,7 +579,7 @@ function Bubble({ text, tone, label }: { text: string; tone: 'sent' | 'reply' | 
           type="button"
           onClick={() => setExpanded((value) => !value)}
           aria-expanded={expanded}
-          className="mt-1 rounded text-[11px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="mt-1 rounded text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           {expanded ? 'Show less' : 'Show full text'}
         </button>

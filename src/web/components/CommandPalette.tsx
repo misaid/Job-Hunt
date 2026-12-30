@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Command } from 'cmdk';
-import { BarChart3, Briefcase, Columns3, CornerDownLeft, HelpCircle, Megaphone, Search, Send, Settings, User, Users, X, type LucideIcon } from 'lucide-react';
+import { BarChart3, Briefcase, Columns3, CornerDownLeft, HelpCircle, Megaphone, MessageCircle, SquarePen, Search, Send, Settings, User, Users, X, type LucideIcon } from 'lucide-react';
 import { useEndpoint } from '@/lib/api';
 import { useModalFocus } from '@/lib/modal-focus';
-import { useBrand } from '@/lib/brand';
-import { GROUP_ORDER, shortcuts, searchEntries, type PaletteData, type PaletteEntry, type PaletteTarget } from '@/lib/palette';
+import { GROUP_ORDER, SHORTCUTS, searchEntries, type PaletteData, type PaletteEntry, type PaletteTarget } from '@/lib/palette';
 import type { CampaignsPayload, JobsPayload, PeoplePayload } from '../../shared/api-contract';
 
 interface Props {
@@ -14,11 +13,10 @@ interface Props {
 }
 
 const GROUP_ICON: Record<(typeof GROUP_ORDER)[number], LucideIcon> = { 'Go to': Columns3, Jobs: Briefcase, People: User, Campaigns: Megaphone, Help: HelpCircle };
-const TAB_ICON: Record<string, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, settings: Settings };
-const kbdClass = 'rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-[11px] font-bold leading-none text-ink-muted';
+const TAB_ICON: Record<string, LucideIcon> = { board: Columns3, outreach: Send, campaigns: Megaphone, people: Users, insights: BarChart3, chat: MessageCircle, settings: Settings };
+const kbdClass = 'rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-xs font-medium leading-none text-ink-muted';
 
 export default function CommandPalette({ initial, onClose, onPick }: Props) {
-  const brand = useBrand();
   const [mode, setMode] = useState<'search' | 'help'>(initial);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -47,23 +45,23 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
   const status = mode === 'help' ? '' : searching ? (entries.length === 0 ? (loading ? 'Searching…' : 'No matches') : `${entries.length} ${entries.length === 1 ? 'result' : 'results'}`) : '';
 
   return (
-    <div className="palette-scrim fixed inset-0 z-50 flex items-start justify-center bg-scrim p-3 pt-[10vh] sm:p-4 sm:pt-[14vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div ref={dialog} role="dialog" aria-modal="true" aria-label={mode === 'help' ? 'Keyboard shortcuts' : 'Search and jump'} className="palette-panel flex max-h-[72vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-[0_12px_32px_-16px_color-mix(in_srgb,var(--jh-scrim-ink)_35%,transparent)]">
+    <div className="palette-scrim fixed inset-0 z-50 flex items-start justify-center bg-scrim p-3 pt-3 sm:p-4 sm:pt-[14vh]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div ref={dialog} role="dialog" aria-modal="true" aria-label={mode === 'help' ? 'Keyboard shortcuts' : 'Search and jump'} className="palette-panel flex max-h-[72vh] max-sm:h-full max-sm:max-h-none w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-[0_12px_32px_-16px_color-mix(in_srgb,var(--jh-scrim-ink)_35%,transparent)]">
         {mode === 'help' ? (
           <>
             <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
-              <h2 className="text-base font-extrabold">Keyboard shortcuts</h2>
+              <h2 className="text-base font-semibold">Keyboard shortcuts</h2>
               <button type="button" data-autofocus aria-label="Close" onClick={onClose} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-ring"><X className="h-4 w-4" aria-hidden="true" /></button>
             </div>
             <ul className="divide-y divide-line overflow-y-auto px-4 py-1">
-              {shortcuts(brand).map((row) => (
+              {SHORTCUTS.map((row) => (
                 <li key={row.does} className="flex items-center justify-between gap-3 py-2.5">
-                  <div className="min-w-0"><div className="text-sm font-bold">{row.does}</div><div className="text-xs text-ink-muted">{row.scope}</div></div>
-                  <span className="flex shrink-0 items-center gap-1">{row.keys.map((key) => <kbd key={key} className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-xs font-bold text-ink">{key}</kbd>)}</span>
+                  <div className="min-w-0"><div className="text-sm font-medium">{row.does}</div><div className="text-xs text-ink-muted">{row.scope}</div></div>
+                  <span className="flex shrink-0 items-center gap-1">{row.keys.map((key) => <kbd key={key} className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 text-xs font-medium text-ink">{key}</kbd>)}</span>
                 </li>
               ))}
             </ul>
-            <div className="border-t border-line px-4 py-2.5"><button type="button" onClick={() => setMode('search')} className="text-xs font-bold text-accent-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">Back to search</button></div>
+            <div className="border-t border-line px-4 py-2.5"><button type="button" onClick={() => setMode('search')} className="text-xs font-medium text-accent-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">Back to search</button></div>
           </>
         ) : (
           <>
@@ -80,7 +78,7 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
                   onValueChange={setQuery}
                   className="min-w-0 flex-1 bg-transparent py-1 text-base text-ink outline-none placeholder:text-ink-muted"
                 />
-                <button type="button" aria-label="Close" onClick={onClose} className="shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"><kbd className={kbdClass}>Esc</kbd></button>
+                <button type="button" aria-label="Close" onClick={onClose} className="shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"><kbd className={`${kbdClass} max-sm:hidden`}>Esc</kbd><X className="h-5 w-5 text-ink-muted sm:hidden" aria-hidden="true" /></button>
               </div>
               <Command.List aria-label="Results" className="min-h-0 flex-1 overflow-y-auto p-2">
                 {GROUP_ORDER.map((group) => {
@@ -90,20 +88,20 @@ export default function CommandPalette({ initial, onClose, onPick }: Props) {
                     <Command.Group key={group} heading={group} className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:text-ink-muted">
                       {rows.map((entry) => {
                         const on = entries.indexOf(entry) === active;
-                        const Icon = entry.target.kind === 'tab' ? (TAB_ICON[entry.target.tab] ?? GROUP_ICON[group]) : GROUP_ICON[group];
+                        const Icon = entry.target.kind === 'tab' ? (TAB_ICON[entry.target.tab] ?? GROUP_ICON[group]) : entry.target.kind === 'new-chat' ? SquarePen : GROUP_ICON[group];
                         return (
                           <Command.Item
                             key={entry.key}
                             value={entry.key}
                             onSelect={() => choose(entry)}
-                            className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-ink ${on ? 'bg-surface-2' : ''}`}
+                            className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-sm text-ink pointer-coarse:min-h-11 ${on ? 'bg-surface-2' : ''}`}
                           >
                             <Icon className={`h-4 w-4 shrink-0 ${on ? 'text-accent-foreground' : 'text-ink-muted'}`} aria-hidden="true" />
                             <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
-                              <span className="min-w-0 truncate font-semibold">{entry.label}</span>
+                              <span className="min-w-0 truncate">{entry.label}</span>
                               {entry.hint === '' ? null : <span className="min-w-0 truncate text-xs text-ink-muted sm:ml-auto sm:shrink-0 sm:max-w-[45%]">{entry.hint}</span>}
                             </span>
-                            <CornerDownLeft className={`h-3.5 w-3.5 shrink-0 text-ink-muted ${on ? '' : 'invisible'}`} aria-hidden="true" />
+                            <CornerDownLeft className={`h-3.5 w-3.5 shrink-0 text-ink-muted max-sm:hidden ${on ? '' : 'invisible'}`} aria-hidden="true" />
                           </Command.Item>
                         );
                       })}

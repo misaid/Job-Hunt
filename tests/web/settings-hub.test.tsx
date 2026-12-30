@@ -37,10 +37,10 @@ describe('SettingsHub', () => {
     expect(fetched.some((url) => url.startsWith('/api/usage') || url.startsWith('/api/variants'))).toBe(false);
   });
 
-  it('shows the tokens under Usage & tokens, in blocks', async () => {
+  it('shows the tokens under Usage, in blocks', async () => {
     render(<SettingsHub reloadKey={0} />);
     await screen.findByLabelText('Invites per day');
-    fireEvent.click(screen.getByRole('button', { name: 'Usage & tokens' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Usage' }));
     await screen.findByText('Claude drafting');
     expect(fetched).toContain('/api/usage?range=today');
     expect(document.querySelector('[data-block="mcp"]')?.textContent).toContain('~9.0k tokens');
@@ -50,7 +50,7 @@ describe('SettingsHub', () => {
     render(<SettingsHub reloadKey={0} />);
     const invites = (await screen.findByLabelText('Invites per day')) as HTMLInputElement;
     fireEvent.change(invites, { target: { value: '7' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Usage & tokens' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Usage' }));
     await screen.findByText('Claude drafting');
     fireEvent.click(screen.getByRole('button', { name: 'Limits' }));
     await waitFor(() => expect((screen.getByLabelText('Invites per day') as HTMLInputElement).value).toBe('7'));
@@ -84,10 +84,10 @@ describe('SettingsHub prompts section', () => {
 });
 
 describe('SettingsHub section order', () => {
-  it('puts the things you tune before the read-only numbers: Limits, Prompts, Variants, Themes, Usage & tokens, then Your data', async () => {
+  it('puts the things you tune before the read-only numbers: Limits, Prompts, Variants, Themes, Usage, then Your data', async () => {
     render(<SettingsHub reloadKey={0} />);
     await screen.findByLabelText('Invites per day');
     const names = [...screen.getByRole('group', { name: 'Settings section' }).querySelectorAll('button')].map((b) => b.textContent);
-    expect(names).toEqual(['Limits', 'Prompts', 'Variants', 'Themes', 'Usage & tokens', 'Your data']);
+    expect(names).toEqual(['Limits', 'Chat', 'Prompts', 'Variants', 'Themes', 'Usage', 'Your data']);
   });
 });

@@ -152,8 +152,8 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete, selectionLayoutI
         <p className="truncate text-sm font-semibold text-ink">{`Delete “${chat.title}”?`}</p>
         <p className="text-xs text-ink-muted">Its messages and traces go. The change log keeps its entries.</p>
         <div className="mt-2 flex gap-1.5">
-          <button ref={confirmButton} type="button" disabled={busy} onClick={() => { void confirmDelete(); }} className="inline-flex h-8 items-center rounded-[0.625rem] bg-coral-ink px-3 text-[13px] font-bold text-canvas outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">Delete</button>
-          <button type="button" disabled={busy} onClick={() => { refocus.current = true; setMode('idle'); setError(null); }} className="chat-soft inline-flex h-8 items-center rounded-[0.625rem] bg-surface-2 px-3 text-[13px] font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring">Cancel</button>
+          <button ref={confirmButton} type="button" disabled={busy} onClick={() => { void confirmDelete(); }} className="inline-flex h-8 items-center rounded-[0.625rem] bg-coral-ink px-3 text-sm font-medium text-canvas outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">Delete</button>
+          <button type="button" disabled={busy} onClick={() => { refocus.current = true; setMode('idle'); setError(null); }} className="chat-soft inline-flex h-8 items-center rounded-[0.625rem] bg-surface-2 px-3 text-sm font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring">Cancel</button>
         </div>
         {error === null ? null : <p role="alert" className="mt-1.5 text-xs text-coral-ink">{error}</p>}
       </li>
@@ -180,7 +180,7 @@ function ChatRow({ chat, on, now, onSelect, onRename, onDelete, selectionLayoutI
           />
         ) : null}
         <span className={cn('relative z-10 block truncate text-sm font-semibold', chat.unreadable ? 'text-ink-muted' : 'text-ink')}>{chat.title}</span>
-        <span className="relative z-10 block truncate text-[13px] text-ink-muted">
+        <span className="relative z-10 block truncate text-sm text-ink-muted">
           {chat.unreadable || chat.preview === '' ? subline(chat, now) : <InlineMarkdown text={chat.preview} />}
         </span>
       </button>

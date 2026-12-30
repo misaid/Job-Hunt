@@ -65,7 +65,7 @@ export function SheetAction({ children, note, onClick, disabled = false, danger 
       disabled={disabled}
       aria-busy={busy ? true : undefined}
       onClick={onClick}
-      className={`flex min-h-14 w-full flex-col items-start justify-center rounded-xl px-3 text-left text-[15px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${danger ? 'text-coral-ink hover:bg-coral-soft' : 'text-ink hover:bg-surface-2'}`}
+      className={`flex min-h-14 w-full flex-col items-start justify-center rounded-xl px-3 text-left text-[15px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 ${danger ? 'text-coral-ink hover:bg-coral-soft' : 'text-ink hover:bg-surface-2'}`}
     >
       {children}
       {note === undefined ? null : <span className="text-xs font-medium text-ink-muted">{note}</span>}

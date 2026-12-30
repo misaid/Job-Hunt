@@ -131,7 +131,7 @@ describe('PromptsPanel', () => {
   it('shows what the code adds, read-only and collapsed until opened', async () => {
     render(<PromptsPanel />);
     await loaded();
-    const details = screen.getByText('What the code adds').closest('details') as HTMLDetailsElement;
+    const details = screen.getByText('Added automatically').closest('details') as HTMLDetailsElement;
     expect(details.open).toBe(false);
     expect(within(details).getByText('Locked parts of Writing style.')).toBeTruthy();
     expect(within(details).queryByRole('textbox')).toBeNull();

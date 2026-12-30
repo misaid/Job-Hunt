@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useReducer, useRef, useState, type Ref } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlarmClock, ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Paperclip } from 'lucide-react';
@@ -13,6 +13,7 @@ import { SECONDARY_BUTTON, SnoozeGroup } from '@/components/SnoozeGroup';
 import { Spinner } from '@/components/Spinner';
 import ReviewDialog from '@/components/ReviewDialog';
 import { Media } from '@/components/Media';
+import { PersonContext } from '@/components/PersonContext';
 import { FitRing } from '@/components/FitRing';
 import { Button } from '@/components/ui/button';
 import NotificationsStrip from '@/components/NotificationsStrip';
@@ -27,7 +28,7 @@ import type { SnoozedEntry } from '../../shared/analytics-contract';
 
 const CHECK_FAILED_TEXT = 'Could not check the draft. Try again.';
 
-const TONE_FLAG = { mint: 'bg-mint-soft text-mint-ink', accent: 'bg-accent text-accent-foreground', sun: 'bg-sun-soft text-sun-ink' } as const;
+const TONE_DOT = { mint: 'bg-mint-ink', accent: 'bg-accent-ink', sun: 'bg-sun-ink' } as const;
 
 interface PaneCommands { read: () => void; review: () => void; snooze: () => void }
 
@@ -48,9 +49,13 @@ export interface OutreachProps {
   /** What holds the browser right now (the polled browser queue), or null. The checks wait while it is set; a send does not. */
   browserBusy?: string | null;
   onSendingChange?: (sending: boolean) => void;
+  /** Inside the workspace: People is its own view there, so Focused/All is gone, and a details pane joins the right. */
+  embedded?: boolean;
+  /** Room for the details pane beside the conversation. */
+  rail?: boolean;
 }
 
-export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, initialPersonId = null, memory: sharedMemory, triage: sharedTriage, onTriageChange, browserBusy = null, onSendingChange: reportSending }: OutreachProps) {
+export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, initialPersonId = null, memory: sharedMemory, triage: sharedTriage, onTriageChange, browserBusy = null, onSendingChange: reportSending, embedded = false, rail = false }: OutreachProps) {
   // People snoozed from this screen, kept for the empty state and its Undo. The server hides them too; this hides them at once.
   const [snoozed, setSnoozed] = useState<ReadonlyMap<string, { name: string; until: string }>>(new Map());
   const [woken, setWoken] = useState<ReadonlySet<string>>(new Set());
@@ -64,6 +69,9 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const [sentTotal, setSentTotal] = useState(0);
   const [picked, setPicked] = useState<string | null>(initialPersonId);
   const phone = useIsPhone();
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => { setHeaderSlot(embedded ? document.getElementById('ws-actions') : null); }, [embedded, phone]);
+  const inHeader = (node: React.JSX.Element): React.ReactNode => (headerSlot === null ? node : createPortal(node, headerSlot));
   const [detailOpen, setDetailOpen] = useState(initialPersonId !== null);
   const pushed = useRef(false);
   const [sending, setSending] = useState(false);
@@ -265,11 +273,11 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
     <div className="page-stack">
       <NotificationsStrip />
       {phone ? (
-        <PhoneToolbar mode={mode} onMode={setMode} count={directory.length} checking={checking} readonly={checksReadonly} busyLabel={browserBusy} sending={sending} onCheck={(kind) => { void runCheck(kind); }} />
-      ) : (
-      <div className="surface-card page-bar gap-x-5 text-sm text-ink-muted sm:gap-x-6">
-        <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={setMode} />
-        <motion.span
+        inHeader(<PhoneToolbar embedded={embedded} mode={mode} onMode={setMode} count={directory.length} checking={checking} readonly={checksReadonly} busyLabel={browserBusy} sending={sending} onCheck={(kind) => { void runCheck(kind); }} />)
+      ) : inHeader(
+      <div className={headerSlot === null ? 'surface-card page-bar gap-x-5 text-sm text-ink-muted sm:gap-x-6' : 'ws-header-actions'}>
+        {embedded ? null : <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={setMode} />}
+        {embedded ? null : <motion.span
           data-testid="directory-size"
           initial={false}
           aria-hidden={mode !== 'all'}
@@ -278,7 +286,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           className="inline-flex min-w-[5.5rem] shrink-0 items-center whitespace-nowrap tabular-nums text-ink-muted"
         >
           <b className="mr-1 text-ink">{directory.length}</b> people
-        </motion.span>
+        </motion.span>}
         <div className="grid w-full grid-cols-2 items-center gap-2 sm:ml-auto sm:flex sm:w-auto sm:flex-wrap sm:items-center">
           {(['inbox', 'accepted'] as const).map((kind) => (
             <Button
@@ -314,7 +322,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
           <span className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full ${snoozedRows.length > 0 ? 'bg-sun-soft text-sun-ink' : 'bg-mint-soft text-mint-ink'}`}>
             {snoozedRows.length > 0 ? <AlarmClock className="h-7 w-7" aria-hidden="true" /> : <Check className="h-7 w-7" aria-hidden="true" />}
           </span>
-          <h2 className="mt-2 text-xl font-extrabold text-ink">{snoozedRows.length > 0 ? 'Nothing due' : 'Inbox zero'}</h2>
+          <h2 className="mt-2 text-xl font-semibold text-ink">{snoozedRows.length > 0 ? 'Nothing due' : 'Inbox zero'}</h2>
           {snoozedRows.length > 0 ? (
             <>
               <p className="text-sm text-ink-muted">{snoozedRows.length} snoozed</p>
@@ -344,7 +352,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
               ) : null}
             </>
           ) : (
-          <div className={triage && mode === 'focused' ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : 'grid grid-cols-1 items-start gap-3 lg:grid-cols-[19rem_minmax(0,1fr)]'}>
+          <div className={triage && mode === 'focused' ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : `outreach-split grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-0${rail ? ' xl:grid-cols-[18rem_minmax(0,1fr)_18rem]' : ''}`}>
             {mode === 'all' ? (
               <AllDirectory
                 rows={directory}
@@ -359,6 +367,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
             <div ref={paneRef} data-person-pane className="min-w-0">
               {paneFor(current)}
             </div>
+            {rail && !triage ? <PersonContext key={current.personId} personId={current.personId} {...(onOpenPerson === undefined ? {} : { onOpenPerson })} /> : null}
           </div>
           )}
         </>
@@ -377,8 +386,8 @@ function TriageBar({ progress, sent, snoozedCount, position, count, disabled, on
         <span className="tabular-nums text-ink-muted">Person {position} of {count}</span>
         <span className="hidden flex-1 sm:block" />
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-          <button type="button" disabled={disabled || position <= 1} onClick={() => onStep(-1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50 pointer-coarse:min-h-11" aria-keyshortcuts="K">Back<span className="hidden sm:inline"> (K)</span></button>
-          <button type="button" disabled={disabled || position >= count} onClick={() => onStep(1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold text-ink disabled:opacity-50 pointer-coarse:min-h-11" aria-keyshortcuts="J">Next<span className="hidden sm:inline"> (J)</span></button>
+          <button type="button" disabled={disabled || position <= 1} onClick={() => onStep(-1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink disabled:opacity-50 pointer-coarse:min-h-11" aria-keyshortcuts="K">Back<span className="hidden sm:inline"> (K)</span></button>
+          <button type="button" disabled={disabled || position >= count} onClick={() => onStep(1)} className="min-h-6 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink disabled:opacity-50 pointer-coarse:min-h-11" aria-keyshortcuts="J">Next<span className="hidden sm:inline"> (J)</span></button>
         </div>
       </div>
       <div role="progressbar" aria-label="Triage progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} className="h-2 overflow-hidden rounded-full bg-surface-2">
@@ -397,7 +406,7 @@ function SnoozedList({ rows, onWake, className = '' }: { rows: readonly SnoozedR
             <b className="block truncate text-sm text-ink">{row.title}</b>
             <small className="block truncate text-xs text-ink-muted">{backLabel(row.until, new Date())}</small>
           </span>
-          <button type="button" aria-label={`Wake ${row.title} now`} className="min-h-6 shrink-0 rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-accent-foreground pointer-coarse:min-h-11 pointer-coarse:px-3.5" onClick={() => onWake(row.personId)}>Wake now</button>
+          <button type="button" aria-label={`Wake ${row.title} now`} className="min-h-6 shrink-0 rounded-lg bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground pointer-coarse:min-h-11 pointer-coarse:px-3.5" onClick={() => onWake(row.personId)}>Wake now</button>
         </li>
       ))}
     </ul>
@@ -412,10 +421,10 @@ function AllDirectory({ rows, currentId, search, onSearch, sort, onSort, onPick,
   const input = 'min-h-9 w-full rounded-lg border border-line bg-surface-2 px-2.5 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11';
   if (phone) {
     return (
-      <aside aria-label="All conversations" className="space-y-2">
+      <aside aria-label="All conversations" className="outreach-list min-w-0 lg:overflow-y-auto lg:border-r lg:border-line lg:pr-3">
         <div className="flex items-center gap-2">
           <input type="search" aria-label="Search people" placeholder="Search people" value={search} onChange={(event) => onSearch(event.target.value)} className="h-11 min-w-0 flex-1 rounded-xl bg-surface px-3 text-sm text-ink shadow-[0_0_0_1px_var(--jh-line)] outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring" />
-          <select aria-label="Sort people" value={sort} onChange={(event) => onSort(event.target.value as DirectorySort)} className="h-11 w-[9.75rem] shrink-0 rounded-xl bg-surface px-2.5 text-sm font-bold text-ink shadow-[0_0_0_1px_var(--jh-line)] outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <select aria-label="Sort people" value={sort} onChange={(event) => onSort(event.target.value as DirectorySort)} className="h-11 w-[9.75rem] shrink-0 rounded-xl bg-surface px-2.5 text-sm font-medium text-ink shadow-[0_0_0_1px_var(--jh-line)] outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <option value="recent">Most recent</option>
             <option value="oldest">Oldest first</option>
             <option value="needs-reply">Needs reply</option>
@@ -431,8 +440,8 @@ function AllDirectory({ rows, currentId, search, onSearch, sort, onSort, onPick,
                     <span className="shrink-0 text-xs tabular-nums text-ink-muted">{formatAge(row.at, new Date())}</span>
                   </span>
                   <span className="mt-0.5 flex items-center gap-2">
-                    <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] font-bold text-ink-muted">{row.groupLabel}</span>
-                    <small className="min-w-0 truncate text-[13px] text-ink-muted">{row.subtitle}</small>
+                    <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-muted">{row.groupLabel}</span>
+                    <small className="min-w-0 truncate text-sm text-ink-muted">{row.subtitle}</small>
                   </span>
                 </button>
               </li>
@@ -465,7 +474,7 @@ function AllDirectory({ rows, currentId, search, onSearch, sort, onSort, onPick,
             >
               <b className="block truncate text-sm text-ink">{row.title}</b>
               <small className="block truncate text-xs text-ink-muted">{row.subtitle}</small>
-              <span className="mt-1 flex items-center gap-2 text-[11px] font-bold text-ink-muted">
+              <span className="mt-1 flex items-center gap-2 text-xs font-medium text-ink-muted">
                 <span className="rounded-full bg-surface-2 px-2 py-0.5">{row.groupLabel}</span>
                 <span>{formatAge(row.at, new Date())}</span>
               </span>
@@ -486,11 +495,11 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
     node.scrollTo({ left: Math.max(0, open.offsetLeft - node.offsetLeft - 8), behavior: 'smooth' });
   }, [currentId]);
   return (
-    <aside aria-label="People who need you" className="surface-card min-w-0 rounded-2xl bg-surface p-2 lg:sticky lg:top-[calc(var(--jh-sticky-top)+0.25rem)] lg:max-h-[calc(100dvh-var(--jh-sticky-top)-1.5rem)] lg:overflow-y-auto">
+    <aside aria-label="People who need you" className="outreach-list min-w-0 lg:overflow-y-auto lg:border-r lg:border-line lg:pr-3">
       <div ref={strip} className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] lg:block lg:space-y-3 lg:overflow-visible lg:pb-0 [&::-webkit-scrollbar]:hidden">
         {groups.map((group) => (
           <div key={group.id} className="flex shrink-0 flex-col lg:block">
-            <div className="mb-1.5 flex items-center justify-between gap-2 px-2 pt-1 text-sm font-bold text-ink"><span>{group.label}</span><span className="rounded-full bg-surface-2 px-2 text-xs font-semibold leading-5 tabular-nums text-ink-muted">{group.entries.length}</span></div>
+            <div className="mb-1.5 flex items-center justify-between gap-2 px-2 pt-1 text-sm font-medium text-ink"><span>{group.label}</span><span className="rounded-full bg-surface-2 px-2 text-xs font-semibold leading-5 tabular-nums text-ink-muted">{group.entries.length}</span></div>
             <div className="flex gap-1.5 lg:block">
               <AnimatePresence initial={false}>
                 {group.entries.map((entry) => {
@@ -508,7 +517,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                         className={`pick-row block h-full w-full rounded-xl px-2.5 py-2.5 text-left ${on ? 'bg-accent' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
                       >
                         <span className="flex items-center gap-2.5">
-                          <FitRing fit={entry.score ?? null} size={36}><Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" /></FitRing>
+                          {(entry.score ?? null) === null ? <Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="mx-1 h-9 w-9" /> : <FitRing fit={entry.score ?? null} size={36}><Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" /></FitRing>}
                           <span className="min-w-0 flex-1">
                             <b className="block truncate text-sm text-ink">{entry.title}</b>
                             <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
@@ -516,8 +525,8 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                         </span>
                         {entry.detail === undefined && entry.snoozedAt === undefined ? null : (
                           <span className="mt-1.5 flex flex-wrap gap-1 pl-[3.375rem]">
-                            {entry.detail === undefined ? null : <small className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ${TONE_FLAG[group.tone]}`}>{entry.detail}</small>}
-                            {entry.snoozedAt === undefined ? null : <small className="inline-block rounded-full bg-sun-soft px-2 py-0.5 text-[11px] font-bold leading-4 text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
+                            {entry.detail === undefined ? null : <small className="inline-flex items-center gap-1.5 text-xs leading-4 text-ink-muted"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${TONE_DOT[group.tone]}`} />{entry.detail}</small>}
+                            {entry.snoozedAt === undefined ? null : <small className="inline-block rounded-full bg-sun-soft px-2 py-0.5 text-xs font-medium leading-4 text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
                           </span>
                         )}
                       </button>
@@ -531,7 +540,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
       </div>
       {snoozed.length === 0 ? null : (
         <details className="mt-2 px-1 lg:mt-3">
-          <summary className="cursor-pointer px-1 py-2 text-sm font-bold text-ink-muted pointer-coarse:py-3 lg:py-1 lg:pointer-coarse:py-3">Snoozed ({snoozed.length})</summary>
+          <summary className="cursor-pointer px-1 py-2 text-sm font-medium text-ink-muted pointer-coarse:py-3 lg:py-1 lg:pointer-coarse:py-3">Snoozed ({snoozed.length})</summary>
           <SnoozedList rows={snoozed} onWake={onWake} className="mt-1" />
         </details>
       )}
@@ -541,7 +550,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
 
 interface PhonePane { onBack: () => void; position: number; count: number; onStep: (delta: 1 | -1) => void }
 
-function PhoneToolbar({ mode, onMode, count, checking, readonly, busyLabel, sending, onCheck }: {
+function PhoneToolbar({ embedded, mode, onMode, count, checking, readonly, busyLabel, sending, onCheck }: { embedded: boolean;
   mode: 'focused' | 'all'; onMode: (next: 'focused' | 'all') => void; count: number;
   checking: 'inbox' | 'accepted' | null; readonly: boolean; busyLabel: string | null; sending: boolean; onCheck: (kind: 'inbox' | 'accepted') => void;
 }) {
@@ -551,7 +560,7 @@ function PhoneToolbar({ mode, onMode, count, checking, readonly, busyLabel, send
     checking === kind ? 'Checking…' : busyLabel !== null && checking === null ? browserBusyText(busyLabel) : kind === 'inbox' ? 'Reads LinkedIn for new replies.' : 'Finds who accepted your invites.';
   return (
     <div className="flex items-center gap-2">
-      <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={onMode} />
+      {embedded ? null : <Segmented label="Outreach view" value={mode} options={[['focused', 'Focused'], ['all', 'All']]} onChange={onMode} />}
       {mode === 'all' ? <span data-testid="directory-size" className="whitespace-nowrap text-xs tabular-nums text-ink-muted"><b className="text-ink">{count}</b> people</span> : null}
       <span className="flex-1" />
       <button type="button" aria-label="Outreach actions" aria-haspopup="dialog" aria-busy={checking !== null ? true : undefined} onClick={() => setOpen(true)} className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface text-ink shadow-[0_0_0_1px_var(--jh-line)] outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-surface-2">
@@ -573,19 +582,19 @@ function PhoneQueue({ groups, onPick, snoozed, onWake }: { groups: QueueGroup[];
     <div className="space-y-3">
       {groups.map((group) => (
         <section key={group.id} aria-label={group.label} className="surface-card overflow-hidden rounded-2xl bg-surface">
-          <h2 className="flex items-center justify-between gap-2 px-4 pb-1 pt-3 text-sm font-bold text-ink"><span>{group.label}</span><span className="rounded-full bg-surface-2 px-2 text-xs font-semibold leading-5 tabular-nums text-ink-muted">{group.entries.length}</span></h2>
+          <h2 className="flex items-center justify-between gap-2 px-4 pb-1 pt-3 text-sm font-medium text-ink"><span>{group.label}</span><span className="rounded-full bg-surface-2 px-2 text-xs font-semibold leading-5 tabular-nums text-ink-muted">{group.entries.length}</span></h2>
           <ul className="divide-y divide-line">
             {group.entries.map((entry) => (
               <li key={entry.personId}>
                 <button type="button" onClick={() => onPick(entry.personId)} className="flex min-h-[4.25rem] w-full items-center gap-3 px-4 py-2.5 text-left active:bg-surface-2">
-                  <FitRing fit={entry.score ?? null} size={36}><Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" /></FitRing>
+                  {(entry.score ?? null) === null ? <Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="mx-1 h-9 w-9" /> : <FitRing fit={entry.score ?? null} size={36}><Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" /></FitRing>}
                   <span className="min-w-0 flex-1">
                     <b className="block truncate text-[15px] text-ink">{entry.title}</b>
-                    <small className="block truncate text-[13px] text-ink-muted">{entry.subtitle}</small>
+                    <small className="block truncate text-sm text-ink-muted">{entry.subtitle}</small>
                     {entry.detail === undefined && entry.snoozedAt === undefined ? null : (
                       <span className="mt-1 flex flex-wrap gap-1">
-                        {entry.detail === undefined ? null : <small className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 ${TONE_FLAG[group.tone]}`}>{entry.detail}</small>}
-                        {entry.snoozedAt === undefined ? null : <small className="inline-block rounded-full bg-sun-soft px-2 py-0.5 text-[11px] font-bold leading-4 text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
+                        {entry.detail === undefined ? null : <small className="inline-flex items-center gap-1.5 text-xs leading-4 text-ink-muted"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${TONE_DOT[group.tone]}`} />{entry.detail}</small>}
+                        {entry.snoozedAt === undefined ? null : <small className="inline-block rounded-full bg-sun-soft px-2 py-0.5 text-xs font-medium leading-4 text-sun-ink">{snoozedLabel(entry.snoozedAt)}</small>}
                       </span>
                     )}
                   </span>
@@ -598,7 +607,7 @@ function PhoneQueue({ groups, onPick, snoozed, onWake }: { groups: QueueGroup[];
       ))}
       {snoozed.length === 0 ? null : (
         <details className="px-1">
-          <summary className="flex min-h-11 cursor-pointer items-center px-1 text-sm font-bold text-ink-muted">Snoozed ({snoozed.length})</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center px-1 text-sm font-medium text-ink-muted">Snoozed ({snoozed.length})</summary>
           <SnoozedList rows={snoozed} onWake={onWake} className="mt-1" />
         </details>
       )}
@@ -942,7 +951,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
       >
         {filling ? <p>Filling…</p> : null}
         {!filling && !personalizing && fillNote !== null ? <p>{fillNote}</p> : null}
-        {stillOpen.length === 0 ? null : <p className="font-bold text-coral-ink">Fill in {stillOpen.join(' and ')} before sending</p>}
+        {stillOpen.length === 0 ? null : <p className="font-medium text-coral-ink">Fill in {stillOpen.join(' and ')} before sending</p>}
       </SayHiSlot>
     ) : undefined,
   };
@@ -966,12 +975,12 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
             </button>
             <FitRing fit={fit} size={32}><Media kind="person" mediaKey={mediaKey} label={title} className="h-8 w-8 text-xs" /></FitRing>
             <div className="ml-1.5 min-w-0 flex-1">
-              <h2 ref={headingRef} tabIndex={-1} className="truncate text-[15px] font-extrabold leading-5 text-ink outline-none">{title}</h2>
+              <h2 ref={headingRef} tabIndex={-1} className="truncate text-[15px] font-semibold leading-5 text-ink outline-none">{title}</h2>
               <small className="block truncate text-xs text-ink-muted">{role}</small>
             </div>
             <div className="flex shrink-0 items-center">
               <button type="button" aria-label="Previous person" disabled={frozen || phone.position <= 1} onClick={() => phone.onStep(-1)} className={stepButton}><ChevronUp className="h-5 w-5" aria-hidden="true" /></button>
-              <span aria-hidden="true" className="min-w-8 text-center text-[11px] font-bold tabular-nums text-ink-muted">{phone.position}/{phone.count}</span>
+              <span aria-hidden="true" className="min-w-8 text-center text-xs font-medium tabular-nums text-ink-muted">{phone.position}/{phone.count}</span>
               <button type="button" aria-label="Next person" disabled={frozen || phone.position >= phone.count} onClick={() => phone.onStep(1)} className={stepButton}><ChevronDown className="h-5 w-5" aria-hidden="true" /></button>
             </div>
           </header>
@@ -979,11 +988,11 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
             {campaignLine === null && onOpenPerson === undefined && snoozedAt === undefined ? null : (
               <div className="-my-1.5 flex min-h-11 items-center gap-3">
                 {campaignLine === null ? <span className="flex-1" /> : <p data-campaign-line className="min-w-0 flex-1 truncate text-xs text-ink-muted">{campaignLine}</p>}
-                {snoozedAt === undefined ? null : <span className="shrink-0 rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
-                {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="inline-flex h-11 shrink-0 items-center px-1 text-sm font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" onClick={() => onOpenPerson(personId)}>Open person →</button>}
+                {snoozedAt === undefined ? null : <span className="shrink-0 rounded-full bg-sun-soft px-2 py-0.5 text-xs font-medium text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
+                {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="inline-flex h-11 shrink-0 items-center px-1 text-sm font-medium text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" onClick={() => onOpenPerson(personId)}>Open person →</button>}
               </div>
             )}
-            {note === null ? null : <p data-person-note title={note} className="line-clamp-2 rounded-lg bg-surface-2 px-2 py-1 text-xs text-ink-muted"><span className="font-bold text-ink">Your note</span> {note}</p>}
+            {note === null ? null : <p data-person-note title={note} className="line-clamp-2 rounded-lg bg-surface-2 px-2 py-1 text-xs text-ink-muted"><span className="font-medium text-ink">Your note</span> {note}</p>}
             {error === null ? null : <p className="text-sm text-coral-ink">{error}</p>}
             {data === null && error === null ? <p className="text-sm text-ink-muted">Loading…</p> : null}
             {convo === null ? null : <ThreadView name={title} conversation={convo} flow />}
@@ -995,7 +1004,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
                   const off = locked || snoozing || reviewing || sending;
                   return (
                     <div className="space-y-1 pb-1">
-                      <p className="px-3 pb-0.5 text-xs font-bold text-ink-muted">Snooze</p>
+                      <p className="px-3 pb-0.5 text-xs font-medium text-ink-muted">Snooze</p>
                       {SNOOZE_CHOICES.map((choice) => <SheetAction key={choice.days} disabled={off} onClick={() => { close(); void snoozeFor(choice.days); }}>{choice.label}</SheetAction>)}
                       {onSkip === undefined ? null : (
                         <>
@@ -1017,27 +1026,28 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
 
   return (
     <>
-      <section className="surface-card card-pad min-w-0 space-y-3 rounded-2xl bg-surface">
+      <section className="outreach-pane min-w-0 space-y-4 lg:pl-6">
         <div className="flex min-w-0 items-start gap-3 border-b border-line pb-3">
           <FitRing fit={fit} size={48}><Media kind="person" mediaKey={mediaKey} label={title} className="h-12 w-12 text-base" /></FitRing>
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-start gap-3">
-              <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-xl font-extrabold leading-tight text-ink outline-none">{title}</h2>
-              {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="-mr-1 inline-flex h-7 flex-none items-center rounded-md px-1 text-sm font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:h-11" onClick={() => onOpenPerson(personId)}>Open person →</button>}
+              <h2 ref={headingRef} tabIndex={-1} className="min-w-0 flex-1 break-words text-xl font-semibold leading-tight text-ink outline-none">{title}</h2>
+              {onOpenPerson === undefined ? null : <button type="button" disabled={locked} className="-mr-1 inline-flex h-7 flex-none items-center rounded-md px-1 text-sm font-medium text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:h-11" onClick={() => onOpenPerson(personId)}>Open person →</button>}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <small className="min-w-0 break-words text-ink-muted">{subtitle}</small>
-              {snoozedAt === undefined ? null : <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
+              {convo?.messages.some((bubble) => bubble.text === subtitle) === true ? null : <small className="min-w-0 break-words text-ink-muted">{subtitle}</small>}
+              {snoozedAt === undefined ? null : <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-medium text-sun-ink">{snoozedLabel(snoozedAt)}</span>}
             </div>
             {campaignLine === null ? null : <p data-campaign-line className="mt-0.5 truncate text-xs text-ink-muted">{campaignLine}</p>}
-            {note === null ? null : <p data-person-note title={note} className="mt-1.5 line-clamp-2 rounded-lg bg-surface-2 px-2 py-1 text-xs text-ink-muted"><span className="font-bold text-ink">Your note</span> {note}</p>}
+            {note === null ? null : <p data-person-note title={note} className="mt-1.5 line-clamp-2 rounded-lg bg-surface-2 px-2 py-1 text-xs text-ink-muted"><span className="font-medium text-ink">Your note</span> {note}</p>}
           </div>
         </div>
         {error === null ? null : <p className="text-sm text-coral-ink">{error}</p>}
         {data === null && error === null ? <p className="text-sm text-ink-muted">Loading…</p> : null}
         {convo === null ? null : <ThreadView name={title} conversation={convo} />}
+        <span aria-hidden="true" className="!m-0 hidden flex-1 lg:block" />
         <ComposeView {...composeProps}>
-          <SnoozeGroup disabled={locked || snoozing || reviewing || sending} onSnooze={(days) => void snoozeFor(days)} />
+          <SnoozeGroup menu disabled={locked || snoozing || reviewing || sending} onSnooze={(days) => void snoozeFor(days)} />
           {onSkip === undefined ? null : <button type="button" className={SECONDARY_BUTTON} disabled={locked || snoozing || reviewing || sending} onClick={() => void skipPerson()}>Skip</button>}
         </ComposeView>
       </section>
@@ -1077,9 +1087,9 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
     return (
       <div className="flex flex-1 flex-col gap-3">
         <div className="-my-1.5 flex min-h-11 items-center gap-2">
-          <small className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${draft === null ? 'bg-ink-muted' : 'bg-sun-ink'}`} />{draft === null ? 'No draft' : 'Draft · not sent'}</small>
+          <small className="inline-flex items-center gap-1.5 text-xs font-medium text-ink"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${draft === null ? 'bg-ink-muted' : 'bg-sun-ink'}`} />{draft === null ? 'No draft' : 'Draft · not sent'}</small>
           <span className="flex-1" />
-          {draft === null ? <button type="button" disabled={busy || readonly} className="inline-flex h-11 items-center px-1 text-sm font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" onClick={onWriteOwn}>Write my own</button> : null}
+          {draft === null ? <button type="button" disabled={busy || readonly} className="inline-flex h-11 items-center px-1 text-sm font-medium text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50" onClick={onWriteOwn}>Write my own</button> : null}
         </div>
         {picker === undefined ? null : <div>{picker}</div>}
         {draft === null ? null : (
@@ -1114,8 +1124,8 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
     );
   }
   return (
-    <div className="rounded-xl border border-line bg-surface-2/60 p-3 sm:p-3.5">
-      <small className="inline-flex items-center gap-1.5 text-xs font-bold text-ink"><span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${draft === null ? 'bg-ink-muted' : 'bg-sun-ink'}`} />{draft === null ? 'No draft' : 'Draft · not sent'}</small>
+    <div className="rounded-3xl border border-line p-3 shadow-[0_8px_24px_-18px_var(--jh-scrim)] sm:p-4">
+      {draft === null ? null : <small className="inline-flex items-center gap-1.5 text-xs font-medium text-ink"><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-sun-ink" />Draft · not sent</small>}
       {picker === undefined ? null : <div className="mt-2">{picker}</div>}
       {draft === null ? null : (
         <div className="pane-swap mt-2">
@@ -1123,21 +1133,22 @@ export function ComposeView({ name, waiting, draft, check, checks, busy, editLoc
           {notHumanized ? <p role="status" className="pane-swap mt-2 text-xs text-coral-ink">Not humanized: the humanizer pass failed. Edit it before sending; unchanged, it is refused.</p> : null}
         </div>
       )}
-      <div className={`${picker !== undefined && draft === null ? 'mt-1' : 'mt-3'} flex flex-wrap items-center gap-2 [&>button:first-child]:max-sm:flex-1`}>
+      {draft === null ? (
+        <button type="button" disabled={busy || readonly} onClick={onWriteOwn} className="block w-full cursor-text rounded-lg px-1 pb-6 pt-1 text-left text-[15px] text-ink-muted disabled:cursor-not-allowed disabled:opacity-50">Write my own</button>
+      ) : null}
+      <div className={`${draft === null ? '' : 'mt-3'} flex flex-wrap items-center gap-2`}>
+        {children === undefined || children === null ? null : children}
+        <span className="flex-1" />
         {draft === null ? (
           waiting ? (
-            <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-primary pointer-coarse:h-11">
+            <Button type="button" variant="cta" disabled={busy || readonly || (browserBusy !== null && !busy)} title={readonly ? READONLY_TEXT : browserBusy !== null && !busy ? browserBusyText(browserBusy) : undefined} onClick={onRead} className="px-3.5 max-sm:w-full disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-primary pointer-coarse:h-11">
               <span key={busy ? 'busy' : 'idle'} className="swap-in">{busy ? 'Reading…' : 'Read thread and draft'}</span>
             </Button>
           ) : null
         ) : (
-          <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-primary pointer-coarse:h-11">Review and send</Button>
+          <Button ref={reviewRef} type="button" variant="cta" disabled={!gate.enabled || readonly} title={readonly ? READONLY_TEXT : gate.reason ?? undefined} onClick={onReview} className="px-3.5 max-sm:w-full disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-primary pointer-coarse:h-11">Review and send</Button>
         )}
-        {draft === null ? (
-          <button type="button" disabled={busy || readonly} className="inline-flex h-8 items-center rounded-lg text-sm font-bold text-accent-foreground hover:underline disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:h-11" onClick={onWriteOwn}>Write my own</button>
-        ) : null}
       </div>
-      {children === undefined || children === null ? null : <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-2 border-t border-line pt-3">{children}</div>}
       {draft === null && !waiting && !pickerReady ? <p className="mt-1 text-xs text-ink">Ask your assistant to prepare a first message.</p> : null}
       {readonly ? <p role="status" className="mt-2 text-sm text-coral-ink">{READONLY_TEXT}</p> : null}
       {readonly || draft === null || draft.trim() === '' || gate.reason === null || check === null ? null : <p className="pane-swap mt-2 text-xs text-ink">{gate.reason}</p>}
@@ -1189,7 +1200,7 @@ export function ThreadView({ name, conversation: convo, flow = false }: { name: 
       {convo.full && convo.readAt !== null && !notSynced ? (
         <p className="flex items-center gap-2 text-xs text-ink-muted">
           Full conversation · read {formatAge(convo.readAt, new Date())}
-          {convo.sentiment === null ? null : <span className={`rounded-full px-2 py-0.5 font-bold ${SENTIMENT_CHIP[convo.sentiment]}`}>Overall: {convo.sentiment}</span>}
+          {convo.sentiment === null ? null : <span className={`rounded-full px-2 py-0.5 font-medium ${SENTIMENT_CHIP[convo.sentiment]}`}>Overall: {convo.sentiment}</span>}
         </p>
       ) : null}
       {count === 0 ? (
@@ -1203,17 +1214,17 @@ export function ThreadView({ name, conversation: convo, flow = false }: { name: 
             const sentFrom = bubble.direction !== 'out' ? null : bubble.source === 'app' ? (bubble.unconfirmed === true ? 'Sent, not confirmed' : 'Sent from the app') : bubble.source === 'linkedin' ? 'Sent on LinkedIn' : null;
             return (
               <Fragment key={bubble.id}>
-                {heading === null ? null : <h4 className="pt-1 text-center text-[11px] font-bold uppercase tracking-wide text-ink-muted">{heading}</h4>}
+                {heading === null ? null : <h4 className="pt-1 text-center text-xs font-medium uppercase tracking-wide text-ink-muted">{heading}</h4>}
                 {bubble.gapBefore === true ? <p className="text-center text-xs text-ink-muted">Earlier history not loaded</p> : null}
-                <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${bubble.direction === 'out' ? 'ml-auto bg-primary text-primary-foreground' : 'bg-surface-2 text-ink'}`}>
-                  <small className="block text-[11px]">
+                <div className={`w-fit max-w-[min(85%,34rem)] rounded-2xl px-4 py-2.5 text-sm leading-6 ${bubble.direction === 'out' ? 'ml-auto bg-surface-2 text-ink' : 'text-ink ring-1 ring-inset ring-line'}`}>
+                  <small className="block text-xs leading-5 text-ink-muted">
                     {bubble.direction === 'out' ? 'You' : name} · {bubble.label ?? formatAge(bubble.at, new Date())}{sentFrom === null ? '' : ` · ${sentFrom}`}{bubble.unopened ? ' · Preview only' : ''}
                   </small>
                   {bubble.text}
                   {bubble.attachments === undefined ? null : (
                     <span className="mt-1 flex flex-wrap gap-1">
                       {bubble.attachments.map((file, index) => (
-                        <span key={`${file.name}-${index}`} title={file.name} className="inline-flex max-w-full items-center gap-1 rounded-full bg-black/10 px-2 py-0.5 text-[11px] font-bold">
+                        <span key={`${file.name}-${index}`} title={file.name} className="inline-flex max-w-full items-center gap-1 rounded-full bg-surface px-2 py-0.5 ring-1 ring-line text-xs font-medium">
                           <Paperclip className="h-3 w-3 shrink-0" aria-hidden="true" />
                           <span className="truncate">{file.name}</span>
                         </span>
@@ -1227,7 +1238,7 @@ export function ThreadView({ name, conversation: convo, flow = false }: { name: 
         </div>
       )}
       {preview ? (
-        <p className="rounded-xl bg-sun-soft px-3 py-2 text-xs text-sun-ink">
+        <p className="text-xs text-ink-muted">
           Read thread and draft opens the conversation and marks it seen.
         </p>
       ) : null}

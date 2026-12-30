@@ -32,7 +32,7 @@ export default function ReviewDialog({ review, onConfirm, onCancel, sending, err
           <Media kind="person" mediaKey={recipient.mediaKey} label={recipient.name} />
           <div className="min-w-0">
             <b className="block truncate text-ink">{recipient.name}</b>
-            <a href={recipient.profileUrl} target="_blank" rel="noreferrer" className="block truncate text-xs font-bold text-accent-foreground hover:underline">{recipient.profileUrl}</a>
+            <a href={recipient.profileUrl} target="_blank" rel="noreferrer" className="block truncate text-xs font-medium text-accent-foreground hover:underline">{recipient.profileUrl}</a>
           </div>
         </div>
         <p className="whitespace-pre-line rounded-xl bg-surface-2 p-3 text-sm text-ink">{review.text}</p>

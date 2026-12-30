@@ -3,9 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import AppearanceCard from '@/views/AppearanceCard';
 import Shell from '@/components/Shell';
-import { brandName, currentBrand, readFilter, setFilter } from '@/lib/brand';
-import { buddyLabel } from '@/components/ChatBuddy';
-import { shortcuts } from '@/lib/palette';
+import { currentBrand, readFilter, setFilter } from '@/lib/brand';
 
 beforeEach(() => {
   setFilter(true);
@@ -38,13 +36,6 @@ describe('Profanity & Slur Filter', () => {
     act(() => { setFilter(true); });
     expect(screen.queryByText('J*b Hunt')).not.toBeNull();
     expect(currentBrand()).toBe('J*b Hunt');
-  });
-
-  it('feeds the buddy label and the shortcut sheet', () => {
-    expect(buddyLabel(false, brandName(false))).toBe('Ask Job Hunt');
-    expect(buddyLabel(true, brandName(true))).toBe('Ask J*b Hunt, new reply');
-    expect(shortcuts(brandName(false)).some((row) => row.does.startsWith('Ask Job Hunt'))).toBe(true);
-    expect(shortcuts().some((row) => row.does.startsWith('Ask J*b Hunt'))).toBe(true);
   });
 
   it('has a switch in Settings, Themes that flips the name live', () => {

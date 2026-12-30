@@ -63,7 +63,7 @@ function ModelRow({ model, checked, onPick, name }: { model: ChatModelOption; ch
       <input type="radio" name={name} value={model.id} checked={checked} onChange={() => onPick(model.id)} className="peer sr-only" />
       <span aria-hidden="true" className="h-4 w-4 flex-none rounded-full shadow-[inset_0_0_0_2px_var(--jh-line)] peer-checked:shadow-[inset_0_0_0_5px_var(--jh-accent)]" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-bold text-ink">{label}</span>
+        <span className="block truncate text-sm font-medium text-ink">{label}</span>
         <span className="block truncate text-xs text-ink-muted">{maker} · {formatContext(model.contextLength)} context</span>
       </span>
       <span className="ml-auto shrink-0 text-right text-xs text-ink-muted tabular-nums">
@@ -232,11 +232,11 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
   const title = (
     <div>
       <h2 id={`${ids}-title`} className="card-h">Chat connection</h2>
-      <p className="mt-1 text-[13px] leading-snug text-ink-muted">Chat thinks with your OpenRouter account; the key stays on this computer. It reads your data and writes drafts, and sending stays behind your approval in Outreach.</p>
+      <p className="mt-1 text-sm leading-snug text-ink-muted">Chat thinks with your OpenRouter account; the key stays on this computer. It reads your data and writes drafts, and sending stays behind your approval in Outreach.</p>
     </div>
   );
   const GROUP = 'surface-card card-pad grid gap-4 rounded-2xl bg-surface md:grid-cols-[13rem_minmax(0,52rem)] md:gap-8';
-  const LABEL = 'text-[13px] font-semibold text-ink';
+  const LABEL = 'text-sm font-semibold text-ink';
 
   if (conn === null) {
     return (
@@ -326,9 +326,9 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
                 )}
               </div>
             ) : (
-              <button type="button" onClick={() => setSearching(true)} className="w-fit rounded-md text-sm font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)_and_(pointer:fine)]:hover:underline pointer-coarse:min-h-11">
+              <Button type="button" variant="soft" className="w-fit pointer-coarse:h-11" onClick={() => setSearching(true)}>
                 Search all OpenRouter models
-              </button>
+              </Button>
             )
           ) : null}
         </div>
@@ -344,7 +344,7 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
 
         <div className={cn('flex flex-wrap items-center justify-between gap-3 rounded-xl border', dirty || notice !== null || busy !== null ? 'border-line bg-surface-2 px-4 py-2.5' : 'border-transparent px-0 py-0')}>
           {/* Always mounted, so a screen reader hears each result once; it is empty, not hidden, between results. */}
-          <p role="status" aria-live="polite" className="min-w-0 flex-1 text-[13px]">
+          <p role="status" aria-live="polite" className="min-w-0 flex-1 text-sm">
             {notice !== null ? (notice.kind === 'ok' ? (
               <span key="ok" className="swap-in inline-flex items-center gap-1.5 font-semibold text-mint-ink"><Check className="h-3.5 w-3.5" aria-hidden="true" />{notice.text}</span>
             ) : (
@@ -360,7 +360,7 @@ export default function ChatConnectionCard({ hostname }: { hostname?: string } =
             <button
               type="submit"
               disabled={busy !== null}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:bg-accent-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2 pointer-coarse:h-11"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-accent-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2 pointer-coarse:h-11"
             >
               {busy === 'save' ? 'Saving…' : 'Save'}
             </button>

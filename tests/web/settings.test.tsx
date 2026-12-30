@@ -62,7 +62,7 @@ describe('Settings', () => {
     expect(html).toContain('Follow-up after');
     expect(html).toContain('Timezone');
     expect(html).toContain('value="America/Vancouver"');
-    expect(html).toContain('Max per-campaign per day');
+    expect(html).toContain('per campaign, per day');
   });
 
   it('explains the disabled state clearly', () => {

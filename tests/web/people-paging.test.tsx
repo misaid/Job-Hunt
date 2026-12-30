@@ -45,9 +45,9 @@ describe('People paging', () => {
   it('a search is paged like everything else, and starts again at page 1', () => {
     render(<People payload={payload} onOpen={() => {}} />);
     fireEvent.click(document.querySelector('[data-next-page]') as HTMLElement);
-    fireEvent.change(screen.getByPlaceholderText(/Search name/), { target: { value: 'person' } });
+    fireEvent.change(screen.getByPlaceholderText(/Search people/), { target: { value: 'person' } });
     expect(status()).toBe('1–60 of 130');
-    fireEvent.change(screen.getByPlaceholderText(/Search name/), { target: { value: 'wizard' } });
+    fireEvent.change(screen.getByPlaceholderText(/Search people/), { target: { value: 'wizard' } });
     expect(names()).toEqual(['Person 100']);
     expect(screen.queryByRole('navigation', { name: 'People pages' })).toBeNull();
   });

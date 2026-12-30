@@ -63,5 +63,5 @@ export function Toast({ toast, onDone }: { toast: ToastMessage | null; onDone: (
 
   useEffect(() => () => { sonner.dismiss(); shown.current = null; }, []);
 
-  return <Toaster position="bottom-center" offset={24} mobileOffset={{ bottom: 'calc(var(--jh-nav-clear) + 0.75rem + var(--jh-buddy-clear))', left: 16, right: 16 }} visibleToasts={1} style={TOAST_VARS} toastOptions={{ className: 'jh-toast' }} />;
+  return <Toaster position="bottom-center" offset={24} mobileOffset={{ bottom: 'calc(var(--jh-nav-clear) + 0.75rem)', left: 16, right: 16 }} visibleToasts={1} style={TOAST_VARS} toastOptions={{ className: 'jh-toast' }} />;
 }

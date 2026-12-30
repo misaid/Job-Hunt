@@ -10,7 +10,7 @@ import type { JobPayload } from '../../shared/api-contract';
 
 type Tone = ReturnType<typeof fitTone>;
 
-const PILL = 'inline-flex min-h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4 tabular-nums';
+const PILL = 'inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-0.5 text-xs font-medium leading-4 tabular-nums';
 
 export const FIT_PILL: Record<Tone, string> = {
   mint: 'bg-mint-soft text-mint-ink', sun: 'bg-sun-soft text-sun-ink', coral: 'bg-coral-soft text-coral-ink', mute: 'bg-surface-2 text-ink-muted',
@@ -42,7 +42,9 @@ export interface JobCardProps {
 
 export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, onNudge, onReject, now }: JobCardProps) {
   const phone = useIsPhone();
-  const age = stageAge(job, now ?? new Date());
+  const full = stageAge(job, now ?? new Date());
+  // The column already names the stage, so the card says only how long.
+  const age = full === null ? null : { ...full, text: full.text.replace(/^[^·]+· /, '') };
   const next = nextStage(job.status);
   const nextName = STAGES.find((stage) => stage.id === next)?.name;
   const tone = fitTone(job.fit);
@@ -84,7 +86,8 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
       ) : (
       <div
         data-lifting={lifted}
-        className="job-card rounded-2xl bg-surface p-3 shadow-[0_0_0_1px_var(--jh-line)] data-[lifting=true]:shadow-[0_0_0_1px_var(--jh-line),0_10px_20px_-14px_var(--jh-scrim)]!"
+        onClick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) onOpenJob(job.id); }}
+        className="job-card cursor-pointer rounded-xl bg-surface p-3.5 shadow-[0_0_0_1px_var(--jh-line)] data-[lifting=true]:shadow-[0_0_0_1px_var(--jh-line),0_10px_20px_-14px_var(--jh-scrim)]!"
       >
       <div className="flex items-start gap-2">
         <div className="card-actions">
@@ -143,38 +146,41 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
         </div>
         <div className="min-w-0 flex-1">
           <div className="mb-1.5 flex items-center gap-2">
-            <Media kind="company" mediaKey={job.mediaKey} label={job.company} className="h-7 w-7 rounded-lg ring-1 ring-line" />
-            <small className="line-clamp-2 min-w-0 flex-1 break-words text-xs leading-4 text-ink-muted">{job.company}{job.location === '' ? '' : ` · ${job.location}`}</small>
+            <Media kind="company" mediaKey={job.mediaKey} label={job.company} className="h-5 w-5 rounded-md ring-1 ring-line" />
+            <small className="min-w-0 flex-1 break-words text-xs leading-4 text-ink-muted">{job.company}{job.location === '' ? '' : ` · ${job.location}`}</small>
           </div>
-          <b className="block break-words text-sm font-extrabold leading-5 text-ink">{job.title}</b>
+          <b className="block break-words text-[15px] font-medium leading-5 text-ink">{job.title}</b>
         </div>
       </div>
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+      <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <FitPill fit={job.fit} tone={tone} />
-        {age?.stale === true ? (
-          <p className={`${PILL} ${FIT_PILL.sun} !whitespace-normal`}>
+        {age === null ? null : age.stale ? (
+          <p className="flex min-w-0 items-center gap-1 text-xs text-sun-ink" title={age.text}>
             <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            {age.text}
+            <span className="text-sun-ink">{age.text}</span>
           </p>
-        ) : null}
+        ) : <p className="min-w-0 text-xs text-ink-muted">{age.text}</p>}
       </div>
-      {age === null || age.stale ? null : <p className="mt-2 text-xs text-ink-muted">{age.text}</p>}
-      {age?.stale !== true ? null : (
-        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
-          {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-accent-foreground hover:underline pointer-coarse:min-h-11" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
-          {onReject === undefined ? null : <button type="button" className="inline-flex min-h-6 items-center px-1 text-xs font-bold text-ink-muted hover:underline pointer-coarse:min-h-11" aria-label={`Mark rejected, ${job.title}`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
-        </div>
-      )}
-      {next === null ? null : (
-        <button
-          type="button"
-          className="group/move -ml-2 mt-1.5 inline-flex min-h-7 items-center gap-1 rounded-lg px-2 text-xs font-bold text-accent-foreground hover:bg-accent pointer-coarse:ml-0 pointer-coarse:mt-2 pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:w-full pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:rounded-xl pointer-coarse:bg-accent pointer-coarse:text-[13px]"
-          onClick={() => onAdvance(job.id)}
-          {...stop}
-        >
-          Move to {nextName}
-          <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out group-hover/move:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover/move:translate-x-0" aria-hidden="true" />
-        </button>
+      {next === null && age?.stale !== true ? null : (
+      <div className={age?.stale === true ? 'card-foot card-foot-static' : 'card-foot'}>
+        {age?.stale !== true ? null : (
+          <>
+            {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-8 items-center rounded-lg px-2.5 text-xs font-medium text-ink shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-surface-2 pointer-coarse:min-h-11" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
+            {onReject === undefined ? null : <button type="button" className="inline-flex min-h-7 items-center rounded-md px-1.5 text-xs text-ink-muted hover:bg-surface-2 pointer-coarse:min-h-11 pointer-fine:hidden" aria-label={`Mark rejected, ${job.title}`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
+          </>
+        )}
+        {next === null ? null : (
+          <button
+            type="button"
+            className="group/move inline-flex min-h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-ink hover:bg-surface-2 pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:w-full pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:bg-surface-2"
+            onClick={() => onAdvance(job.id)}
+            {...stop}
+          >
+            Move to {nextName}
+            <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out group-hover/move:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
+          </button>
+        )}
+      </div>
       )}
       </div>
       )}
@@ -195,22 +201,22 @@ function PhoneJobFace({ job, tone, age, nextName, onOpenJob, onClear, onReject, 
       <div className="flex items-start gap-2.5">
         <Media kind="company" mediaKey={job.mediaKey} label={job.company} className="h-9 w-9 shrink-0 rounded-lg ring-1 ring-line" />
         <button type="button" data-job-details={job.id} aria-label={`Details for ${job.title}`} onClick={() => onOpenJob(job.id)} className="min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <b className="line-clamp-2 break-words text-[15px] font-extrabold leading-5 text-ink">{job.title}</b>
+          <b className="line-clamp-2 break-words text-[15px] font-semibold leading-5 text-ink">{job.title}</b>
           <small className="mt-0.5 block truncate text-xs text-ink-muted">{place}</small>
         </button>
         <button type="button" aria-label={`Actions for ${job.title}`} aria-haspopup="dialog" onClick={() => setMenu(true)} className="-mt-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-surface-2">
           <Ellipsis className="h-5 w-5" aria-hidden="true" />
         </button>
       </div>
-      <div className="flex min-h-11 flex-wrap items-center gap-x-1.5 pr-2">
+      <div className="flex min-h-11 flex-wrap items-center gap-x-2.5 pr-2 pt-1">
         {job.fit === null ? null : <FitPill fit={job.fit} tone={tone} />}
         {age === null ? null : age.stale ? (
           <span className={`${PILL} ${FIT_PILL.sun}`}><Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{age.text}</span>
         ) : <span className="truncate text-xs text-ink-muted">{age.text}</span>}
         <span className="flex-1" />
-        {age?.stale === true && onNudge !== undefined ? <button type="button" className="inline-flex min-h-11 shrink-0 items-center px-2 text-xs font-bold text-accent-foreground" onClick={() => onNudge(job)}>Nudge</button> : null}
-        {nextName === undefined ? null : (
-          <button type="button" className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[13px] font-bold text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-accent" onClick={() => onAdvance(job.id)}>
+        {age?.stale === true && onNudge !== undefined ? <button type="button" className="inline-flex min-h-11 shrink-0 items-center px-2 text-xs font-medium text-accent-foreground" onClick={() => onNudge(job)}>Nudge</button> : null}
+        {nextName === undefined || age?.stale !== true ? null : (
+          <button type="button" className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-sm font-medium text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-accent" onClick={() => onAdvance(job.id)}>
             Move to {nextName}
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -219,6 +225,7 @@ function PhoneJobFace({ job, tone, age, nextName, onOpenJob, onClear, onReject, 
       <BottomSheet open={menu} onClose={() => setMenu(false)} label={`Actions for ${job.title}`} title={job.title}>
         <div className="space-y-1 pb-1">
           <SheetAction onClick={() => { setMenu(false); onOpenJob(job.id); }}>Details</SheetAction>
+          {nextName === undefined ? null : <SheetAction onClick={() => { setMenu(false); onAdvance(job.id); }}>Move to {nextName}</SheetAction>}
           {onReject === undefined ? null : <SheetAction danger note="Moves it to Rejected. You can restore it." onClick={() => { setMenu(false); onReject(job.id); }}>Mark rejected</SheetAction>}
           <SheetAction note="Hides it from the board. You can restore it." onClick={() => { setMenu(false); onClear(job.id); }}>Archive</SheetAction>
         </div>

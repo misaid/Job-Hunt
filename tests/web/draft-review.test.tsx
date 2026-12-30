@@ -29,7 +29,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-describe('sending a chat draft from the buddy', () => {
+describe('sending a chat draft from the chat', () => {
   it('closes the review on confirm and lets the sending toast take over, like Outreach', async () => {
     const user = userEvent.setup();
     const onSent = vi.fn();

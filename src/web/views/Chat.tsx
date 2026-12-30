@@ -10,6 +10,7 @@ import { chatTitleOf, downloadFile, toolLabel, useChat, type ChatChangeEntry, ty
 import { errorMessageFrom } from '@/lib/api';
 import { errorMessage } from '@/lib/error-message';
 import { formatAge } from '@/lib/format';
+import { useIsPhone } from '@/lib/media';
 import type { ThemePref } from '@/lib/tabs';
 import { authHeaders } from '@/lib/token';
 import { cn } from '@/lib/utils';
@@ -29,6 +30,7 @@ export interface ChatProps {
 
 export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, refreshing, onPalette, theme, onTheme, goals }: ChatProps) {
   const chat = useChat();
+  const isPhone = useIsPhone();
   const [view, setView] = useState<'chat' | 'changes'>('chat');
   // A deliberate chat switch changes the panel key; saving the unsaved chat mid-stream must not remount its thread.
   const [threadKey, setThreadKey] = useState(chat.activeId ?? 'new');
@@ -114,15 +116,15 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
   return (
     <LayoutGroup id="chat-motion">
       <section className="page-stack">
-      <div className="surface-card page-bar text-sm text-ink-muted">
-        <Segmented label="Chat view" value={view} options={[['chat', 'Chat'], ['changes', 'Changes']]} onChange={setView} />
-        <span className="ml-auto flex items-center gap-x-4">
-          <span><b className="font-extrabold tabular-nums text-ink">{chat.chats.length}</b> {chat.chats.length === 1 ? 'chat' : 'chats'}</span>
-        </span>
-      </div>
+      {/* A wide screen keeps the view switch in the chat list, so the conversation starts at the top. */}
+      {!isPhone && view === 'chat' ? null : (
+        <div className="surface-card page-bar text-sm text-ink-muted">
+          <Segmented label="Chat view" value={view} options={[['chat', 'Chat'], ['changes', 'Changes']]} onChange={setView} />
+        </div>
+      )}
 
       {view === 'changes' ? <ChangesView chats={chat.chats} options={options} /> : (
-        <div ref={frame} className="chat-frame grid grid-rows-[minmax(0,1fr)] gap-3 md:grid-cols-[16.5rem_minmax(0,1fr)]">
+        <div ref={frame} className="chat-frame grid grid-rows-[minmax(0,1fr)] md:grid-cols-[15rem_minmax(0,1fr)]">
           <div aria-hidden="true" data-open={drawer} data-instant={instant} className="chat-scrim" onClick={() => closeDrawer(false)} />
           <ChatSide
             ref={side}
@@ -131,9 +133,10 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
             instant={instant}
             onSelect={select}
             onNew={startNew}
+            {...(isPhone ? {} : { viewSwitch: <Segmented label="Chat view" value={view} options={[['chat', 'Chat'], ['changes', 'Changes']]} onChange={setView} /> })}
           />
-          <section aria-labelledby="chat-open-title" className="surface-card flex min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl bg-surface">
-            <header className="flex min-w-0 items-center gap-2 px-3 py-2.5 shadow-[inset_0_-1px_0_var(--jh-line)] sm:px-4">
+          <section aria-labelledby="chat-open-title" data-empty={turns.length === 0 && !showLive} className="chat-open flex min-h-0 min-w-0 flex-col overflow-hidden">
+            <header className="flex min-w-0 items-center gap-2 px-3 py-1 md:pr-16">
               <button
                 ref={drawerButton}
                 type="button"
@@ -148,7 +151,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
               </button>
               <div className="min-w-0 flex-1">
                 <h2 id="chat-open-title" data-chat-title className="card-h truncate">{chatTitleOf(chat)}</h2>
-                <small className="block truncate text-xs text-ink-muted">{openMeta(chat.activeId, chat.chats)}</small>
+                {chat.activeId === null ? null : <small className="block truncate text-xs text-ink-muted">{openMeta(chat.activeId, chat.chats)}</small>}
               </div>
               {options}
             </header>
@@ -290,8 +293,8 @@ function ChatOptions({ view, onView, onRefresh, refreshing, onPalette, theme, on
           </div>
           <div className="mt-2 border-t border-line pt-2">
             <p className="card-sub">Daily goals</p>
-            {shown.length === 0 ? <p className="mt-1 text-[13px] text-ink-muted">No daily goals set</p> : (
-              <dl className="mt-1 text-[13px]">
+            {shown.length === 0 ? <p className="mt-1 text-sm text-ink-muted">No daily goals set</p> : (
+              <dl className="mt-1 text-sm">
                 {shown.map(([id, label]) => (
                   <div key={id} className="flex items-baseline justify-between gap-3 py-0.5">
                     <dt className="text-ink-muted">{label}</dt>
@@ -313,15 +316,16 @@ function openMeta(activeId: string | null, chats: readonly ChatSummary[]): strin
   return item === undefined ? '' : `Updated ${formatAge(item.updatedAt, new Date())}`;
 }
 
-function ChatSide({ ref, chat, open, instant, onSelect, onNew }: {
-  ref: React.Ref<HTMLElement>; chat: ChatState; open: boolean; instant: boolean; onSelect: (id: string) => void; onNew: () => void;
+function ChatSide({ ref, chat, open, instant, onSelect, onNew, viewSwitch }: {
+  ref: React.Ref<HTMLElement>; chat: ChatState; open: boolean; instant: boolean; onSelect: (id: string) => void; onNew: () => void; viewSwitch?: ReactNode;
 }) {
   const [query, setQuery] = useState('');
   const needle = query.trim().toLowerCase();
   const shown = needle === '' ? chat.chats : chat.chats.filter((c) => `${c.title} ${c.preview}`.toLowerCase().includes(needle));
   return (
-    <aside ref={ref} id="chat-side" {...(open ? { role: 'dialog', 'aria-modal': true } : {})} aria-label="Chats" data-open={open} data-instant={instant} className="chat-side surface-card flex min-h-0 min-w-0 flex-col rounded-2xl bg-surface">
+    <aside ref={ref} id="chat-side" {...(open ? { role: 'dialog', 'aria-modal': true } : {})} aria-label="Chats" data-open={open} data-instant={instant} className="chat-side flex min-h-0 min-w-0 flex-col bg-canvas md:border-r md:border-line">
       <div className="space-y-2 p-2 pb-1">
+        {viewSwitch}
         <Button type="button" variant="soft" className="w-full justify-start gap-2 px-3" onClick={onNew}><Plus aria-hidden="true" />New chat</Button>
         {chat.chats.length === 0 ? null : (
           <div className="relative">
@@ -350,7 +354,7 @@ function ChatSide({ ref, chat, open, instant, onSelect, onNew }: {
                 className="pointer-events-none absolute inset-0 rounded-xl bg-accent-soft"
               />
               <span className="relative z-10 block text-sm font-semibold text-ink">New chat</span>
-              <span className="relative z-10 block text-[13px] text-ink-muted">Not saved yet</span>
+              <span className="relative z-10 block text-sm text-ink-muted">Not saved yet</span>
             </button>
           ) : null}
           <ChatList
@@ -431,7 +435,7 @@ function ChangesView({ chats, options }: { chats: readonly ChatSummary[]; option
                   return (
                     <li key={c.callId} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-2.5">
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-bold text-ink">{c.summary ?? toolLabel(c.tool)}</p>
+                        <p className="text-sm font-medium text-ink">{c.summary ?? toolLabel(c.tool)}</p>
                         <p className="truncate text-xs text-ink-muted">{[toolLabel(c.tool), titles.get(c.chatId) ?? 'Deleted chat', formatAge(c.at, new Date())].join(' · ')}{c.reason ? ` · ${c.reason}` : ''}</p>
                       </div>
                       <span className={cn('inline-flex min-h-6 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold', outcome.className)}>{outcome.label}</span>

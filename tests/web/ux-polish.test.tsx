@@ -195,8 +195,8 @@ describe('Board stage ageing', () => {
 
   it('shows the age on every card but offers Nudge and Mark rejected only once it has gone quiet', () => {
     render(<Board payload={{ jobs: [aged('a', 12), aged('b', 2)] } as JobsPayload} onOpenJob={() => {}} onNudge={() => true} now={NOW} />);
-    expect(screen.getByText('Applied · 12 days, no reply').className).toContain('text-sun-ink');
-    expect(screen.getByText('Applied · 2 days, no reply').className).not.toContain('text-sun-ink');
+    expect(screen.getByText('12 days, no reply').className).toContain('text-sun-ink');
+    expect(screen.getByText('2 days, no reply').className).not.toContain('text-sun-ink');
     expect(screen.getAllByRole('button', { name: 'Nudge a contact' })).toHaveLength(1);
     // Every card has the icon button; only the stale one also has the text link (named differently so the two never share a name).
     expect(screen.getAllByRole('button', { name: /^Mark .* rejected$/ })).toHaveLength(2);
