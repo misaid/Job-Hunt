@@ -352,7 +352,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
               ) : null}
             </>
           ) : (
-          <div className={triage && mode === 'focused' ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : `outreach-split grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-0${rail ? ' xl:grid-cols-[18rem_minmax(0,1fr)_18rem]' : ''}`}>
+          <div className={triage && mode === 'focused' ? 'mx-auto grid w-full max-w-4xl grid-cols-1 items-start gap-3' : `outreach-split grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)] lg:gap-0 xl:grid-cols-[20rem_minmax(0,1fr)]${rail ? ' xl:!grid-cols-[20rem_minmax(0,1fr)_18rem]' : ''}`}>
             {mode === 'all' ? (
               <AllDirectory
                 rows={directory}

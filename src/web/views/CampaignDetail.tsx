@@ -152,13 +152,13 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                   `${formatCount(campaign.accepted)} accepted`,
                   `${formatCount(campaign.replied)} replied`,
                   campaign.topScore === null ? null : `top score ${formatCount(campaign.topScore)}`,
-                ].filter(Boolean).join(' · ')}
+                ].filter(Boolean).join('\u00a0· ')}
               </p>
             </div>
             {archiveError === null ? null : <p role="alert" className="mt-1.5 text-xs text-destructive">{archiveError}</p>}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-3 text-xs max-md:w-full max-md:gap-x-4 max-md:border-t max-md:border-line max-md:pt-1">
-            {soleJob === undefined || onOpenJob === undefined ? null : <Button type="button" variant="link" size="sm" className={`${NAV_LINK} h-auto p-0 no-underline`} onClick={() => onOpenJob(soleJob.id)}>Open job</Button>}
+            {soleJob === undefined || onOpenJob === undefined ? null : <Button type="button" variant="link" size="sm" className={`${NAV_LINK} h-auto p-0 no-underline`} onClick={() => onOpenJob(soleJob.id)}><Briefcase className="h-3 w-3" aria-hidden="true" />Open job</Button>}
             <Button type="button" variant="ghost" size="sm" data-archive-campaign={campaign.id} onClick={() => { void setArchived(!archived); }}>
               {archived ? <ArchiveRestore className="h-3 w-3" aria-hidden="true" /> : <Archive className="h-3 w-3" aria-hidden="true" />}
               {archived ? 'Restore' : 'Archive'}
@@ -307,7 +307,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                       </TableCell>
                     ) : null}
                     <TableCell className="px-2 py-2.5 max-md:hidden">
-                      {target.status === null ? null : <Chip label={statusLabel(target.status)} kind={`status-${target.status}`} />}
+                      {target.status === null ? null : <StatusPill status={target.status} />}
                     </TableCell>
                     <TableCell className="px-2 py-2.5 text-right font-medium tabular-nums">{formatCount(target.score ?? 0)}</TableCell>
                     <TableCell className={phone ? 'hidden' : 'px-1 py-1.5'}>

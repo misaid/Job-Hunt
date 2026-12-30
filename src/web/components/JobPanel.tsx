@@ -89,7 +89,7 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
         <StageTimeline history={detail.history ?? []} />
 
         {total === null ? null : (
-          <div className="mt-8 border-t border-line pt-5">
+          <div className="mt-8">
             <div>
               <div className="text-sm font-semibold text-ink">Fit</div>
               <div className={`text-2xl font-semibold leading-8 tabular-nums ${FIT_TEXT[fitTone(total)]}`}>{total}<span className="text-sm font-normal text-ink-muted"> / 100</span></div>
@@ -218,7 +218,7 @@ function StageTimeline({ history }: { history: { status: string; at: string }[] 
   if (segments.length === 0) return null;
   const date = (iso: string): string => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   return (
-    <section aria-label="Stage timeline" className="mt-4">
+    <section aria-label="Stage timeline" className="mt-8">
       <h3 className="mb-2.5 text-sm font-semibold text-ink">Timeline</h3>
       <ol className="text-sm text-ink-muted">
         {segments.map((segment, i) => (

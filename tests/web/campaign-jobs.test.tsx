@@ -36,7 +36,7 @@ describe('CampaignDetail header', () => {
     const many = render({ ...base, campaign: { ...base.campaign, targets: 9 } });
     expect(many).toContain('9 targets');
     expect(many).not.toContain('campaign.targets');
-    expect(render({ ...base, campaign: { ...base.campaign, targets: 1 } })).toContain('1 target ·');
+    expect(render({ ...base, campaign: { ...base.campaign, targets: 1 } })).toContain('1 target\u00a0·');
   });
 });
 

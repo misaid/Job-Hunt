@@ -179,7 +179,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
                 </motion.div>
               </AnimatePresence>
             </div>
-            <div className="mx-auto w-full max-w-[46rem] px-3 pb-3 sm:px-4 sm:pb-4">
+            <div className="mx-auto w-full max-w-[46rem] px-4 pb-3 sm:px-4 sm:pb-4">
               {chat.error === null ? null : <ChatErrorNote className="mb-2" error={chat.error} onOpenSettings={onOpenSettings} onDismiss={chat.dismissError} />}
               <ChatComposer
                 ready={chat.ready}

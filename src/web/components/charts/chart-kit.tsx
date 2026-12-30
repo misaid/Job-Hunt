@@ -115,9 +115,9 @@ export function ChartFrame({ id, caption, summary, height = 200, reveal = 'left'
   );
 }
 
-export const AXIS_TICK = { fontSize: 11, fill: 'var(--lmcp-muted-foreground)' } as const;
+export const AXIS_TICK = { fontSize: 12, fill: 'var(--lmcp-muted-foreground)' } as const;
 
-export const REF_LABEL_STYLE = { fontSize: 11, fill: 'var(--lmcp-muted-foreground)' } as const;
+export const REF_LABEL_STYLE = { fontSize: 12, fill: 'var(--lmcp-muted-foreground)' } as const;
 
 export function legendLabel(value: string): ReactNode {
   return <span style={{ color: 'var(--lmcp-muted-foreground)' }}>{value}</span>;

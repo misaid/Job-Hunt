@@ -114,18 +114,18 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
       <Table className="mini mt-2 min-w-[32rem] whitespace-nowrap text-xs" wrapperClassName={SCROLL_EDGES} scrollLabel={`Results by ${groupBy}`}>
         <TableHeader>
           <TableRow>
-            <TableHead className="h-7 px-2 text-xs capitalize">{groupBy}</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">Reached</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">Accepted</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">Replied</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">Accept rate</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">Reply rate</TableHead>
+            <TableHead className="h-7 px-1 sm:px-2 text-xs capitalize">{groupBy}</TableHead>
+            <TableHead className="h-7 px-1 sm:px-2 text-right text-xs">Reached</TableHead>
+            <TableHead className="h-7 px-1 sm:px-2 text-right text-xs">Accepted</TableHead>
+            <TableHead className="h-7 px-1 sm:px-2 text-right text-xs">Replied</TableHead>
+            <TableHead className="h-7 px-1 sm:px-2 text-right text-xs">Accept rate</TableHead>
+            <TableHead className="h-7 px-1 sm:px-2 text-right text-xs">Reply rate</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {groups.map((group) => (
             <TableRow key={group.key}>
-              <TableCell className="px-2 py-1 font-medium">{displayKey(group, groupBy)}</TableCell>
+              <TableCell className="px-1 sm:px-2 py-1 font-medium">{displayKey(group, groupBy)}</TableCell>
               <TableCell className={cellClass(group.sent)}>{formatCount(group.sent)}</TableCell>
               <TableCell className={cellClass(group.accepted)}>{formatCount(group.accepted)}</TableCell>
               <TableCell className={cellClass(group.replied)}>{formatCount(group.replied)}</TableCell>

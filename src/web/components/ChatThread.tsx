@@ -580,9 +580,9 @@ export function ChatSuggestions({ onPick, compact = false }: { onPick: (text: st
     <div className={cn('chat-col flex h-full flex-col justify-center', compact ? 'chat-col-compact gap-4 py-5' : 'gap-7 py-10')}>
       <div className="text-center">
         <p className={cn('font-semibold tracking-tight text-ink', compact ? 'text-lg' : 'text-2xl sm:text-[1.75rem]')}>What should we look at?</p>
-        <p className={cn('mt-1.5 text-sm text-ink-muted', 'mx-auto', compact ? 'max-w-xs' : 'max-w-md')}>Chat reads your jobs, people and replies, and can write drafts. It never sends: drafts wait for you here.</p>
+        <p className={cn('mt-1.5 text-sm text-ink-muted', 'mx-auto text-balance', compact ? 'max-w-xs' : 'max-w-md')}>Chat reads your jobs, people and replies, and can write drafts. It never sends: drafts wait for you here.</p>
       </div>
-      <div className={cn('grid gap-2', compact ? 'grid-cols-1' : 'mx-auto w-full max-w-xl sm:grid-cols-2')}>
+      <div className={cn('grid gap-2', compact ? 'grid-cols-1' : 'mx-auto w-full max-w-[44rem] sm:grid-cols-2')}>
         {starters.map(({ text, icon: Icon }) => (
           <button key={text} type="button" onClick={() => onPick(text)} className="chat-starter">
             <Icon className="h-4 w-4 flex-none text-accent-foreground" aria-hidden="true" />

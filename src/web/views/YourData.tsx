@@ -44,10 +44,10 @@ export default function YourData({ payload }: { payload: MePayload }) {
   return (
     <Card><CardContent className="p-0">
       <div className="space-y-5">
-        <h3 className="card-h">Your data</h3>
-        <p className="!mt-1 text-sm text-ink-muted">
-          Kept on this machine. Keys and cookies are never shown.
-        </p>
+        <div>
+          <h3 className="card-h">Your data</h3>
+          <p className="mt-1 text-sm text-ink-muted">Kept on this machine. Keys and cookies are never shown.</p>
+        </div>
 
         <Section title="Your profile">
           {profile === null ? (

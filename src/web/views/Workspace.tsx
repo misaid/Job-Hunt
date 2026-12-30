@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Segmented } from '@/components/Segmented';
+import { FitRing } from '@/components/FitRing';
 import { Media } from '@/components/Media';
 import { StatusPill } from '@/components/Chip';
 import { formatCount } from '@/lib/format';
@@ -76,9 +77,9 @@ export function PeoplePanes({ payload, selected, onSelect, onTable, focusIds, on
           {rows.slice(0, shown).map((person) => (
             <li key={person.id}>
               <button type="button" aria-current={person.id === open ? 'true' : undefined} onClick={() => onSelect(person.id)} className="ws-row">
-                <Media kind="person" mediaKey={person.mediaKey} label={person.name} className="h-9 w-9 shrink-0 text-xs" />
+                {person.score === null ? <Media kind="person" mediaKey={person.mediaKey} label={person.name} className="mx-1 h-9 w-9 shrink-0 text-xs" /> : <FitRing fit={person.score} size={36}><Media kind="person" mediaKey={person.mediaKey} label={person.name} className="h-9 w-9 shrink-0 text-xs" /></FitRing>}
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-2"><b className="min-w-0 flex-1 truncate">{person.name}</b><span className="tabular-nums text-ink-muted">{person.score === null ? '' : formatCount(person.score)}</span></span>
+                  <span className="flex items-center gap-2"><b className="min-w-0 flex-1 truncate">{person.name}</b></span>
                   <span className="flex items-center gap-2"><small className="min-w-0 flex-1 truncate">{person.company || person.headline}</small>{person.status === null ? null : <StatusPill status={person.status} />}</span>
                 </span>
               </button>

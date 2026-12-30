@@ -10,7 +10,7 @@ export interface RatesChartProps {
 /** Fewer people than this in a day and a rate is a hint, not a result: 1 accept from 1 invite reads as 100%. */
 const MIN_INVITED = 5;
 const DAY = 86_400_000;
-const AXIS_LABEL = { fontSize: 11, fill: 'var(--lmcp-muted-foreground)' } as const;
+const AXIS_LABEL = { fontSize: 12, fill: 'var(--lmcp-muted-foreground)' } as const;
 
 const dayOf = (time: number): string => new Date(time).toISOString().slice(0, 10);
 
@@ -48,7 +48,7 @@ export function RatesChart({ points }: RatesChartProps) {
     const noun = isReply ? 'messaged' : 'invited';
     return [`${formatPercent(Number(value))}${count === undefined ? '' : ` (${count} ${noun})`}`, String(name)];
   };
-  const hollow = (color: string) => ({ r: 4, fill: 'var(--lmcp-card)', stroke: color, strokeWidth: 2, strokeOpacity: 0.55 });
+  const hollow = (color: string) => ({ r: 4, strokeDasharray: '0', fill: 'var(--lmcp-card)', stroke: color, strokeWidth: 2, strokeOpacity: 0.55 });
   return (
     <>
       {anyFew ? <p className="mb-1 text-xs text-muted-foreground">Hollow accept points: fewer than {MIN_INVITED} invited that day, left out of the line. Days with no invites or no messages have no point.</p> : null}
@@ -58,7 +58,7 @@ export function RatesChart({ points }: RatesChartProps) {
         summary={dated
           .map(({ point }) => `${point.bucket}: ${[point.invited > 0 ? `${point.invited} invited, accept ${Math.round(point.acceptRate)}%` : '', point.messaged > 0 ? `${point.messaged} messaged, reply ${Math.round(point.replyRate)}%` : ''].filter(Boolean).join(', ')}`)
           .join(' · ')}
-        height={250}
+        height={266}
       >
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 12, right: 16, bottom: 8, left: 0 }}>
@@ -70,7 +70,7 @@ export function RatesChart({ points }: RatesChartProps) {
               ticks={timeTicks(first, last)}
               tick={AXIS_TICK}
               tickFormatter={(time) => formatBucket(dayOf(Number(time)))}
-              height={38}
+              height={42}
               label={{ value: 'Day sent', position: 'insideBottom', offset: 0, ...AXIS_LABEL }}
             />
             <YAxis
@@ -78,13 +78,13 @@ export function RatesChart({ points }: RatesChartProps) {
               ticks={[0, 25, 50, 75, 100]}
               tick={AXIS_TICK}
               tickFormatter={(value) => `${value}%`}
-              width={52}
-              label={{ value: 'Rate', angle: -90, position: 'insideLeft', offset: 14, ...AXIS_LABEL }}
+              width={62}
+              label={{ value: 'Rate', angle: -90, position: 'insideLeft', offset: 8, ...AXIS_LABEL }}
             />
             <Tooltip labelFormatter={(label) => formatBucket(dayOf(Number(label)))} formatter={tooltipFormat} />
-            <Legend wrapperStyle={{ fontSize: 11 }} formatter={legendLabel} />
-            <Line type="linear" dataKey="accept" name="Accept rate" stroke={CHART_COLORS[0]} strokeDasharray={CHART_DASH[0]} strokeWidth={2} dot={{ r: 4 }} connectNulls isAnimationActive={false} />
-            <Line type="linear" dataKey="reply" name="Reply rate" stroke={CHART_COLORS[1]} strokeDasharray={CHART_DASH[1]} strokeWidth={2} dot={{ r: 4 }} connectNulls isAnimationActive={false} />
+            <Legend wrapperStyle={{ fontSize: 12, paddingTop: 10 }} formatter={legendLabel} />
+            <Line type="linear" dataKey="accept" name="Accept rate" stroke={CHART_COLORS[0]} strokeDasharray={CHART_DASH[0]} strokeWidth={2} dot={{ r: 4, strokeDasharray: '0' }} connectNulls isAnimationActive={false} />
+            <Line type="linear" dataKey="reply" name="Reply rate" stroke={CHART_COLORS[1]} strokeDasharray={CHART_DASH[1]} strokeWidth={2} dot={{ r: 4, strokeDasharray: '0' }} connectNulls isAnimationActive={false} />
             <Line type="linear" dataKey="acceptFew" name="Accept rate" legendType="none" stroke={CHART_COLORS[0]} strokeDasharray={CHART_DASH[0]} strokeWidth={0} dot={hollow(CHART_COLORS[0])} activeDot={false} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
