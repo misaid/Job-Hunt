@@ -32,7 +32,7 @@ const ROW_HEIGHT = 30;
 /** A shadow on whichever edge has more to scroll to (the classic local/scroll background trick), so a table wider than a phone shows that it moves. */
 const SCROLL_EDGES = '[background:linear-gradient(to_right,var(--jh-surface)_30%,transparent)_left_center/2rem_100%_no-repeat_local,linear-gradient(to_left,var(--jh-surface)_30%,transparent)_right_center/2rem_100%_no-repeat_local,linear-gradient(to_right,var(--jh-line),transparent)_left_center/0.75rem_100%_no-repeat_scroll,linear-gradient(to_left,var(--jh-line),transparent)_right_center/0.75rem_100%_no-repeat_scroll]';
 
-const cellClass = (value: number): string => `px-2 py-1 text-right tabular-nums ${value === 0 ? 'text-ink-muted' : ''}`;
+const cellClass = (value: number): string => `px-1 sm:px-2 py-1 text-right tabular-nums ${value === 0 ? 'text-ink-muted' : ''}`;
 
 type Metric = 'accept' | 'reply' | 'sent';
 type Order = 'volume' | 'value';

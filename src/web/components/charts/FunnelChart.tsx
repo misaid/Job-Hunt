@@ -24,7 +24,7 @@ export function FunnelChart({ steps }: FunnelChartProps) {
       <p className="sr-only">{summary}</p>
       <ol className="space-y-2" aria-hidden="true">
         {rows.map(({ step, index, share }) => (
-          <li key={step.key} className="grid grid-cols-[5.5rem_minmax(0,1fr)_2rem] items-center gap-x-3 text-xs sm:grid-cols-[6.5rem_minmax(0,1fr)_10.5rem]">
+          <li key={step.key} className="grid grid-cols-[5.5rem_minmax(0,1fr)_3rem] items-center gap-x-3 text-xs sm:grid-cols-[6.5rem_minmax(0,1fr)_10.5rem]">
             <span className="font-bold text-ink">{step.label}</span>
             <span className="h-5 overflow-hidden rounded bg-surface-2">
               <span data-bar className="block h-full rounded" style={{ background: FUNNEL_COLORS[index] ?? FUNNEL_COLORS[0], width: `${(step.count / max) * 100}%`, minWidth: step.count > 0 ? 3 : 0 }} />

@@ -161,7 +161,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
         ) : <p className="min-w-0 text-xs text-ink-muted">{age.text}</p>}
       </div>
       {next === null && age?.stale !== true ? null : (
-      <div className={age?.stale === true ? 'card-foot card-foot-static !mx-0' : 'card-foot'}>
+      <div className={age?.stale === true ? 'card-foot card-foot-static' : 'card-foot'}>
         {age?.stale !== true ? null : (
           <>
             {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-8 items-center rounded-lg px-2.5 text-xs font-medium text-ink shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-surface-2 pointer-coarse:min-h-11" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
