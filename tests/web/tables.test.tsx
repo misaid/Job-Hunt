@@ -8,7 +8,7 @@ import type { CampaignDetailPayload, CampaignsPayload, PeoplePayload } from '../
 const campaigns: CampaignsPayload = {
   campaigns: [{
     campaignId: 'cmp_1', company: 'Acme, Inc.', roleTitle: 'Data Engineer', status: 'active', archivedAt: null,
-    companyMediaKey: 'acme-inc', targets: 12, contacted: 3, accepted: 2, replied: 1, topScore: 61,
+    companyMediaKey: 'acme-inc', targets: 12, contacted: 3, accepted: 2, toGreet: 2, replied: 1, topScore: 61,
     createdAt: '2026-10-15T00:00:00.000Z',
   }],
 };

@@ -497,25 +497,11 @@ button.say-hi-card:not(:disabled, .touch-none) {
   .job-card:hover { translate: none !important; }
 }
 
-/*
- * Sticky chrome. From md up the section bar sticks to the top once the page scrolls under it and a frosted layer fades in
- * behind it (opacity only). --jh-sticky-top is how far down that bar reaches, so a sticky table header can park under it.
- */
+/* --jh-sticky-top is how far down the sticky bars reach, so a sticky table header can park under them. */
 :root { --jh-sticky-top: 0px; }
-/* The wrapper is 58px: the 42px bar plus 8px of canvas above and below it: headings park flush under the strip. */
-@media (min-width: 768px) { :root { --jh-sticky-top: 3.625rem; } }
-.nav-glass {
-  opacity: 0; pointer-events: none;
-  /* Solid, not frosted: scrolling content never shows through or around the bar. The canvas is flat, so the strip is the canvas. */
-  background-color: var(--jh-canvas);
-  transition: opacity 180ms var(--ease-out);
-}
-.nav-glass[data-stuck="true"] { opacity: 1; }
-/* Phone: solid canvas under the floating bottom bar and the home-indicator inset, fading out just above it. Below the bar (z-30). */
-.nav-scrim {
-  position: fixed; inset-inline: 0; bottom: 0; z-index: 29; pointer-events: none;
-  height: calc(var(--jh-nav-clear) + 1.5rem);
-  background: linear-gradient(to top, var(--jh-canvas) 0, var(--jh-canvas) calc(var(--jh-nav-clear) - 0.25rem), transparent 100%);
+@media (min-width: 768px) {
+  :root { --jh-sticky-top: var(--jh-top); }
+  .page-shell:has(.ws-title) { --jh-sticky-top: calc(var(--jh-top) + 3.25rem); }
 }
 
 /* A sticky table header sits on an opaque canvas strip with a hairline under it. */
@@ -568,7 +554,6 @@ button.filter-chip:not(:disabled, .touch-none) {
 }
 
 /* The tab bar's resting pill and its sliding hover wash sit above md only; below it the floating bottom bar is untouched. */
-.tab-hover { background-color: color-mix(in srgb, var(--jh-accent) 9%, transparent); }
 
 /* A scrolling chip row keeps 8px of air above and below, so a chip's shadow is not cut by the scroll box. */
 @media (max-width: 639px) {

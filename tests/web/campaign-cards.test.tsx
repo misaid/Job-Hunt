@@ -5,7 +5,7 @@ import type { CampaignsPayload } from '../../src/shared/api-contract';
 
 const row = (id: string, company: string, over: Partial<CampaignsPayload['campaigns'][number]> = {}) => ({
   campaignId: id, company, roleTitle: 'Data Engineer', status: 'active', archivedAt: null as string | null, companyMediaKey: null, targets: 12, contacted: 3,
-  accepted: 2, replied: 1, topScore: 61, createdAt: '2026-10-15T00:00:00.000Z', ...over,
+  accepted: 2, toGreet: 2, replied: 1, topScore: 61, createdAt: '2026-10-15T00:00:00.000Z', ...over,
 });
 const render = (campaigns: CampaignsPayload['campaigns']) => renderToStaticMarkup(<Campaigns payload={{ campaigns }} onOpen={() => {}} />);
 

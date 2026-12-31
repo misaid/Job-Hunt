@@ -40,6 +40,18 @@ describe('PersonDetail', () => {
     expect(render({ ...payload, notes: null })).toContain('No notes yet');
   });
 
+  it('keeps the campaign status and score on the page when there is only one campaign', () => {
+    const html = render(payload);
+    expect(html).not.toMatch(/<section class="hidden"/);
+    expect(html).toContain('Score 61');
+  });
+
+  it('drops the company from the headline line only when the headline names it as a word', () => {
+    const at = (headline: string, company: string) => render({ ...payload, person: { ...payload.person, headline, company, campaignCompany: null }, campaigns: [] });
+    expect(at('Metadata engineer', 'Meta')).toContain('Metadata engineer · Meta<');
+    expect(at('Engineer at Meta', 'Meta')).toContain('>Engineer at Meta<');
+  });
+
   it('lists every campaign the person is a target in', () => {
     const html = render(payload);
     expect(html).toContain('data-campaign="cmp_1"');

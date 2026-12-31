@@ -56,4 +56,22 @@ describe('wide workspace', () => {
     expect(await screen.findByRole('complementary', { name: 'People' })).toBeTruthy();
     expect(await screen.findByRole('heading', { level: 2, name: 'Sam Ortiz' })).toBeTruthy();
   });
+
+  it('brings the table back on Back after a row was opened from it', async () => {
+    window.location.hash = '#/people';
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Table' }));
+    fireEvent.click(within(await screen.findByRole('table')).getByText('Sam Ortiz'));
+    await screen.findByRole('heading', { level: 2, name: 'Sam Ortiz' });
+    window.history.back();
+    expect(await screen.findByRole('table')).toBeTruthy();
+  });
+
+  it('keeps the open person when a search would put someone else first', async () => {
+    window.location.hash = '#/people';
+    render(<App />);
+    await screen.findByRole('heading', { level: 2, name: 'Dana Reed' });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search people' }), { target: { value: 'sam' } });
+    expect(screen.getByRole('heading', { level: 2, name: 'Dana Reed' })).toBeTruthy();
+  });
 });

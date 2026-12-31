@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useIsPhone } from '@/lib/media';
 import { ringColorFor } from '@/lib/status-tone';
 import { formatCount, formatDate, phoneMeta } from '@/lib/format';
-import { statusLabel } from '@/lib/labels';
+import { ordinal, statusLabel } from '@/lib/labels';
 import { countBy } from '@/lib/count-by';
 import { useToggle } from '@/lib/use-toggle';
 import type { PeoplePayload } from '../../shared/api-contract';
@@ -192,7 +192,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 label="Name"
                 active={sort?.key === 'name'}
                 direction={sort?.key === 'name' ? sort.dir : 'asc'}
-                className="md:w-[40%]"
+                className="md:w-[40%] lg:w-[29%]"
                 onClick={() => toggleSort('name')}
               />
               <TableHead className="hidden h-8 px-2 text-xs">headline</TableHead>
@@ -202,7 +202,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 label="discovered"
                 active={sort?.key === 'discovered'}
                 direction={sort?.key === 'discovered' ? sort.dir : 'asc'}
-                className="hidden"
+                className="hidden w-[11%] lg:table-cell"
                 onClick={() => toggleSort('discovered')}
               />
               <TableHead className="h-8 w-28 pl-6 pr-2 text-xs max-md:hidden md:w-[13%]">status</TableHead>
@@ -234,7 +234,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     <button
                       type="button"
                       onClick={(event) => { event.stopPropagation(); onOpen(person.id); }}
-                      className="flex w-full min-w-0 max-w-full items-center gap-2 rounded-lg text-left font-medium md:[&_[data-media]]:translate-y-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas pointer-coarse:min-h-11"
+                      className={`${person.headline === '' ? '' : 'md:[&_[data-media]]:translate-y-2 '}flex w-full min-w-0 max-w-full items-center gap-2 rounded-lg text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas pointer-coarse:min-h-11`}
                     >
                       <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} ring={ringColorFor(person.status)} />
                     </button>
@@ -247,7 +247,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       </span>
                     )
                   ) : null}
-                  {phone ? null : <span className="-mt-2.5 block truncate pl-11 text-xs text-ink-muted max-md:hidden">{person.headline}</span>}
+                  {phone || person.headline === '' ? null : <span className="-mt-2.5 block truncate pl-11 text-xs text-ink-muted max-md:hidden">{person.headline}</span>}
                   {phone || (person.status === null && phoneCompany === '') ? null : (
                     <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted md:hidden">
                       {person.status === null ? null : <StatusPill status={person.status} className="shrink-0" />}
@@ -276,9 +276,9 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                   )}
                 </TableCell>
                 <TableCell className="hidden px-2 py-2.5 lg:table-cell">
-                  {[person.degree === null ? null : `${person.degree}${person.degree === 1 ? 'st' : person.degree === 2 ? 'nd' : 'rd'}`, person.relationship === 'none' ? null : statusLabel(person.relationship)].filter(Boolean).join(' · ')}
+                  {[person.degree === null ? null : ordinal(person.degree), person.relationship === 'none' ? null : statusLabel(person.relationship)].filter(Boolean).join(' · ')}
                 </TableCell>
-                <TableCell className="hidden whitespace-nowrap px-2 py-2.5 text-muted-foreground">{formatDate(person.discoveredAt).replace(/, \d{4}$/, '')}</TableCell>
+                <TableCell className="hidden whitespace-nowrap px-2 py-2.5 text-muted-foreground lg:table-cell">{formatDate(person.discoveredAt)}</TableCell>
                 <TableCell className="py-2.5 pl-6 pr-2 max-md:hidden">
                   {person.status === null ? null : <StatusPill status={person.status} />}
                 </TableCell>

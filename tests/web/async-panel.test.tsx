@@ -52,6 +52,15 @@ describe('AsyncPanel', () => {
     expect(container.querySelector(`[data-skeleton="${expected}"]`)).not.toBeNull();
   });
 
+  it('drops the old view and its local state when the path changes, with no key from the caller', async () => {
+    stubFetch((n) => new Response(JSON.stringify({ n }), { status: 200 }));
+    const view = () => <input aria-label="filter" defaultValue="" />;
+    const { rerender } = render(<AsyncPanel<{ n: number }> path="/api/a">{view}</AsyncPanel>);
+    fireEvent.change(await screen.findByLabelText('filter'), { target: { value: 'acme' } });
+    rerender(<AsyncPanel<{ n: number }> path="/api/b">{view}</AsyncPanel>);
+    expect(((await screen.findByLabelText('filter')) as HTMLInputElement).value).toBe('');
+  });
+
   it('keeps the view mounted (and its local state) when the reload key changes, then swaps in the new data', async () => {
     const calls = stubFetch((n) => new Response(JSON.stringify({ n }), { status: 200 }));
     const View = ({ n }: { n: number }) => <input aria-label="filter" defaultValue="" data-n={n} />;

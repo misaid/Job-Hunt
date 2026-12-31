@@ -111,7 +111,8 @@ export default function App() {
   const shownTab = useDeferredValue(tab);
   const wide = useIsWide();
   const workspace = wide && !phone;
-  const [asTable, setAsTable] = useState(false);
+  const [peopleTable, setPeopleTable] = useState(false);
+  const [campaignsTable, setCampaignsTable] = useState(false);
   // Company grouping is the useful default: variant attribution only exists
   // for sends that recorded a variantId, which older rows never did.
   const [groupBy, setGroupBy] = useState<GroupBy>('company');
@@ -197,6 +198,9 @@ export default function App() {
       setTab(route.tab);
       setCampaignId(route.campaignId);
       setPersonId(route.personId);
+      const table = (window.history.state as { table?: Tab } | null)?.table;
+      setPeopleTable(table === 'people');
+      setCampaignsTable(table === 'campaigns');
       setJobId(null);
     };
     window.addEventListener('popstate', onRoute);
@@ -263,6 +267,8 @@ export default function App() {
     else void pending.then(() => commitTab(next));
   };
   const commitTab = (next: Tab): void => {
+    // Picking the section already open leaves the hash alone, so the table mark would otherwise outlive the table.
+    if (next === tab) window.history.replaceState(null, '');
     setOutreachPerson(null);
     setSettingsPane('limits');
     setTab(next);
@@ -271,7 +277,8 @@ export default function App() {
     setPersonId(null);
     // The scope belongs to the high-score link that opened it, not to the tab.
     setPeopleFocus(null);
-    setAsTable(false);
+    setPeopleTable(false);
+    setCampaignsTable(false);
   };
 
   const openChatSettings = (): void => { changeTab('settings'); setSettingsPane('chat'); };
@@ -288,6 +295,7 @@ export default function App() {
     setCampaignOrigin(origin);
     setJobId(null);
     setCampaignId(id);
+    setCampaignsTable(false);
     setTab('campaigns');
   };
 
@@ -298,21 +306,25 @@ export default function App() {
 
   const openPerson = (id: string): void => {
     setPersonId(id);
+    setPeopleTable(false);
     setTab('people');
   };
 
+  // Marks the history entry being left, so Back from a row opened in a full table lands on the table again.
+  const rememberTable = (table: Tab): void => window.history.replaceState({ table }, '');
+  const detailOpen = (shownTab === 'campaigns' && campaignId !== null) || (shownTab === 'people' && personId !== null);
   const campaignView = (id: string) => (
-    <AsyncPanel<CampaignDetailPayload> key={id} path={`/api/campaign/${encodeURIComponent(id)}`} reloadKey={refresh} label="This campaign">
+    <AsyncPanel<CampaignDetailPayload> path={`/api/campaign/${encodeURIComponent(id)}`} reloadKey={refresh} label="This campaign">
       {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onChanged={() => setSummaryTick((value) => value + 1)} onOpenPerson={openPerson} onOpenJob={setJobId} />}
     </AsyncPanel>
   );
   const personView = (id: string) => {
     const snoozed = summary.data?.rungs.snoozed?.find((entry) => entry.personId === id);
     return (
-      <AsyncPanel<PersonDetailPayload> key={id} path={`/api/person/${encodeURIComponent(id)}`} reloadKey={`${refresh}.${personTick}`} label="This person">
+      <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(id)}`} reloadKey={`${refresh}.${personTick}`} label="This person">
         {(payload) => (
           <Suspense fallback={null}>
-            <PersonPageHost key={id} personId={id} browserBusy={browserBusy} onReload={() => setPersonTick((value) => value + 1)} onChanged={() => setSummaryTick((value) => value + 1)} payload={payload} onBack={() => setPersonId(null)} {...(snoozed === undefined ? {} : { snoozedUntil: snoozed.until, onWake: () => { void wake(id); } })} {...(queuedIds.has(id) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(id); } } : {})} onOpenCampaign={(campaign) => openCampaign(campaign, 'person')} />
+            <PersonPageHost personId={id} browserBusy={browserBusy} onReload={() => setPersonTick((value) => value + 1)} onChanged={() => setSummaryTick((value) => value + 1)} payload={payload} onBack={() => setPersonId(null)} {...(snoozed === undefined ? {} : { snoozedUntil: snoozed.until, onWake: () => { void wake(id); } })} {...(queuedIds.has(id) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(id); } } : {})} onOpenCampaign={(campaign) => openCampaign(campaign, 'person')} />
           </Suspense>
         )}
       </AsyncPanel>
@@ -338,9 +350,8 @@ export default function App() {
         disconnected={disconnected}
         onPalette={() => setPalette('search')}
         immersive={shownTab === 'chat'}
-        hideTitle={!workspace && ((shownTab === 'campaigns' && campaignId !== null) || (shownTab === 'people' && personId !== null))}
-        workspace
-        {...((workspace || (campaignId === null && personId === null)) && (shownTab === 'outreach' || shownTab === 'people' || shownTab === 'campaigns') ? { headingExtra: <><WorkspaceSwitch view={shownTab} onView={(next: WorkspaceView) => changeTab(next)} /><div id="ws-actions" className="ml-auto flex items-center gap-2" /></> } : {})}
+        hideTitle={!workspace && detailOpen}
+        {...((workspace || !detailOpen) && (shownTab === 'outreach' || shownTab === 'people' || shownTab === 'campaigns') ? { headingExtra: <><WorkspaceSwitch view={shownTab} onView={(next: WorkspaceView) => changeTab(next)} /><div id="ws-actions" className="ml-auto flex items-center gap-2" /></> } : {})}
       >
         {/* One wrapper per tab, keyed by the tab alone: switching tabs plays the rise once; a refetch or a move inside a tab (list to detail) keeps the same node and stays still. */}
         <div key={shownTab} className="tab-rise">
@@ -352,32 +363,32 @@ export default function App() {
           {shownTab === 'outreach' ? (
             // The summary App already polls: one request, not a second one for this view.
             <ResolvedPanel<SummaryPayload> result={summary} label="Outreach" onLoaded={onSummaryLoaded}>
-              {(payload) => <Outreach insideWorkspace showPersonContext={workspace} payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} />}
+              {(payload) => <Outreach insideWorkspace reloadKey={refresh} showPersonContext={workspace} payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} />}
             </ResolvedPanel>
           ) : null}
           {shownTab === 'campaigns' ? (
-            workspace && !asTable ? (
-              <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={refresh} remember label="Campaigns">
-                {(payload) => <CampaignPanes payload={payload} selected={campaignId} onSelect={openCampaign} onTable={() => { setCampaignId(null); setAsTable(true); }} detail={campaignView} />}
+            workspace && !campaignsTable ? (
+              <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={`${refresh}.${summaryTick}`} remember label="Campaigns">
+                {(payload) => <CampaignPanes payload={payload} selected={campaignId} onSelect={openCampaign} onTable={() => { setCampaignId(null); setCampaignsTable(true); }} detail={campaignView} />}
               </AsyncPanel>
             ) : campaignId === null ? (
-              <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={refresh} remember label="Campaigns">
-                {(payload) => <Campaigns payload={payload} onOpen={(id) => { setAsTable(false); openCampaign(id); }} onChanged={() => setSummaryTick((value) => value + 1)} />}
+              <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={`${refresh}.${summaryTick}`} remember label="Campaigns">
+                {(payload) => <Campaigns payload={payload} onOpen={(id) => { rememberTable('campaigns'); openCampaign(id); }} onChanged={() => setSummaryTick((value) => value + 1)} />}
               </AsyncPanel>
             ) : campaignView(campaignId)
           ) : null}
           {shownTab === 'people' ? (
-            workspace && !asTable ? (
-              <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={refresh} remember label="People" variant="people">
-                {(payload) => <PeoplePanes payload={payload} selected={personId} onSelect={openPerson} onTable={() => { setPersonId(null); setAsTable(true); }} focusIds={peopleFocus} onClearFocus={() => setPeopleFocus(null)} detail={personView} />}
+            workspace && !peopleTable ? (
+              <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={`${refresh}.${summaryTick}.${personTick}`} remember label="People" variant="people">
+                {(payload) => <PeoplePanes payload={payload} selected={personId} onSelect={openPerson} onTable={() => { setPersonId(null); setPeopleTable(true); }} focusIds={peopleFocus} onClearFocus={() => setPeopleFocus(null)} detail={personView} />}
               </AsyncPanel>
             ) : personId === null ? (
-              <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={refresh} remember label="People" variant="people">
+              <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={`${refresh}.${summaryTick}.${personTick}`} remember label="People" variant="people">
                 {(payload) => (
                   <People
                     payload={payload}
-                    onOpen={(id) => { setAsTable(false); openPerson(id); }}
-                    onOpenCampaign={openCampaign}
+                    onOpen={(id) => { rememberTable('people'); openPerson(id); }}
+                    onOpenCampaign={(id) => { rememberTable('people'); openCampaign(id); }}
                     focusIds={peopleFocus}
                     onClearFocus={() => setPeopleFocus(null)}
                   />

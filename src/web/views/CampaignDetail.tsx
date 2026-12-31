@@ -12,12 +12,11 @@ import { setCampaignArchived, setCampaignCompany } from '@/lib/api';
 import { errorMessage } from '@/lib/error-message';
 import { formatCount, phoneMeta } from '@/lib/format';
 import { useIsPhone } from '@/lib/media';
-import { statusLabel } from '@/lib/labels';
+import { degreeLabel, ordinal, statusLabel } from '@/lib/labels';
 import { countBy } from '@/lib/count-by';
 import { useToggle } from '@/lib/use-toggle';
 import type { CampaignDetailPayload } from '../../shared/api-contract';
 
-const degreeLabel = (degree: number | null): string | null => (degree === null ? null : `${degree}${degree === 1 ? 'st' : degree === 2 ? 'nd' : 'rd'} degree`);
 
 export interface CampaignDetailProps {
   payload: CampaignDetailPayload;
@@ -291,7 +290,7 @@ export default function CampaignDetail({ payload, onBack, onOpenPerson, onOpenJo
                             {[target.company, degreeLabel(target.degree), target.relationship === 'none' ? null : statusLabel(target.relationship)].filter(Boolean).join(' · ')}
                           </span>
                           <span className="hidden truncate pl-11 text-xs text-muted-foreground md:block xl:hidden">
-                            {[degreeLabel(target.degree)?.replace(' degree', ''), target.relationship === 'none' ? null : statusLabel(target.relationship)].filter(Boolean).join(' · ')}
+                            {[target.degree === null ? null : ordinal(target.degree), target.relationship === 'none' ? null : statusLabel(target.relationship)].filter(Boolean).join(' · ')}
                           </span>
                         </>
                       )}

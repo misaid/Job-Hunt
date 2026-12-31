@@ -1,7 +1,7 @@
 import { Fragment, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { X } from 'lucide-react';
-import { fitTone, stageLabel, stageTimeline, STAGES } from '@/lib/board';
+import { fitTone, stageAge, stageLabel, stageTimeline, STAGES } from '@/lib/board';
 import { Media } from '@/components/Media';
 import { Button } from '@/components/ui/button';
 import { FitTrace } from '@/components/FitTrace';
@@ -54,8 +54,8 @@ export default function JobPanel({ detail, onClose, onOpenCampaign, onOpenOutrea
   useModalFocus(panel, { initialFocus: '[aria-label="Close"]' });
   const cleared = job.status === 'skipped';
   const total = fit?.total ?? job.fit;
-  const current = stageTimeline(detail.history ?? [], new Date()).at(-1);
-  const waitingDays = job.status === 'applied' && current !== undefined && current.days >= 7 ? current.days : null;
+  const age = stageAge(job, new Date());
+  const waitingDays = age?.stale === true ? age.days : null;
   return (
     <Fragment>
       <motion.div className="fixed inset-0 z-40 bg-scrim opacity-60" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />

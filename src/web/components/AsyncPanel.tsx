@@ -22,7 +22,14 @@ function RetryButton({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-export function AsyncPanel<T>({
+type AsyncPanelProps<T> = Parameters<typeof LoadedPanel<T>>[0];
+
+// Remounts when the path changes, so one record's page state never carries into another's.
+export function AsyncPanel<T>(props: AsyncPanelProps<T>) {
+  return <LoadedPanel<T> key={props.keepPrevious ?? props.path} {...props} />;
+}
+
+function LoadedPanel<T>({
   path,
   reloadKey,
   children,

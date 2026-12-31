@@ -4,12 +4,13 @@ import {
 } from 'lucide-react';
 import { Chip } from '@/components/Chip';
 import { Media } from '@/components/Media';
+import { MenuDetails } from '@/components/MenuDetails';
 import { Button } from '@/components/ui/button';
 import { SnoozeGroup } from '@/components/SnoozeGroup';
 import { Spinner } from '@/components/Spinner';
 import { SCORE_PARTS } from '@/components/charts/chart-kit';
 import { formatAge, formatCount } from '@/lib/format';
-import { statusLabel } from '@/lib/labels';
+import { degreeLabel, statusLabel } from '@/lib/labels';
 import { browserBusyText, READONLY_TEXT } from '@/lib/compose';
 import type { PersonActions } from '@/lib/person-actions';
 import { backLabel } from '@/lib/outreach';
@@ -174,6 +175,10 @@ function stepText(step: ChainStep): string | null {
   return step.event?.text ?? null;
 }
 
+/** Whether the text already names the company as a whole word, so "Metadata engineer" does not name "Meta". */
+const names = (text: string, company: string): boolean =>
+  new RegExp(`(?<![\\p{L}\\p{N}])${company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+
 export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply, snoozedUntil, onWake, actions, browserBusy = null, now }: PersonDetailProps) {
   const { person, scoreBreakdown, notes, campaigns, interactions } = payload;
   const [editingNote, setEditingNote] = useState(false);
@@ -215,7 +220,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
         <div className="min-w-0 flex-1 basis-[calc(100%-3.75rem)]">
           <h2 className="text-xl font-semibold leading-tight text-ink max-md:text-lg">{person.name}</h2>
           <p className="truncate text-xs text-muted-foreground max-md:line-clamp-2 max-md:whitespace-normal">
-            {[person.headline, person.headline.includes(person.company) || linkedCampaign?.company === person.company ? '' : person.company].filter(Boolean).join(' · ')}
+            {[person.headline, names(person.headline, person.company) || linkedCampaign?.company === person.company ? '' : person.company].filter(Boolean).join(' · ')}
           </p>
           {linkedCampaign === undefined ? null : (
             <button
@@ -234,7 +239,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
             <span>
               {[
                 person.relationship === 'none' || statusLabel(person.relationship) === (person.status === null ? '' : statusLabel(person.status)) ? null : statusLabel(person.relationship),
-                person.degree === null ? null : `${person.degree}${person.degree === 1 ? 'st' : person.degree === 2 ? 'nd' : 'rd'} degree`,
+                degreeLabel(person.degree),
                 person.score === null ? null : `Score ${formatCount(person.score)}`,
               ].filter(Boolean).join(' · ')}
             </span>
@@ -260,10 +265,10 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
           <Button type="button" size="sm" className="shrink-0 max-md:order-2 max-md:h-11 max-md:flex-1" onClick={onReply}>Reply in Outreach</Button>
         )}
       {actions === undefined ? null : (
-        <details className="filter-menu shrink-0 max-md:order-4" {...(actions.busy === null ? {} : { open: true })}>
+        <MenuDetails className="filter-menu shrink-0 max-md:order-4" pinned={actions.busy !== null}>
           <summary>Actions</summary>
           <div className="filter-menu-pop w-max max-md:!left-auto max-md:right-0"><ActionBar actions={actions} relationship={person.relationship} status={person.status} browserBusy={browserBusy} /></div>
-        </details>
+        </MenuDetails>
       )}
       </div>
 
@@ -306,7 +311,7 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
 
       </div>
       <div className="min-w-0 space-y-6 @min-[48rem]:sticky @min-[48rem]:top-6">
-      <section className={campaigns.length === 1 && linkedCampaign !== undefined ? 'hidden' : undefined}>
+      <section>
         <div>
           <h3 className="mb-1 text-sm font-semibold">Campaigns</h3>
           {campaigns.length === 0 ? (
@@ -318,14 +323,16 @@ export default function PersonDetail({ payload, onBack, onOpenCampaign, onReply,
                   <button
                     type="button"
                     onClick={() => onOpenCampaign(row.campaignId)}
-                    className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-lg py-2 text-left hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                    className="flex w-full items-center gap-3 rounded-lg py-2 text-left hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                   >
-                    <span className="min-w-0 flex-1 basis-40">
+                    <span className="min-w-0 flex-1">
                       <b className="block truncate text-ink">{row.company}</b>
                       <span className="block truncate text-xs text-ink-muted" title={row.roleTitle}>{row.roleTitle}</span>
                     </span>
-                    <Chip label={statusLabel(row.status)} kind={`status-${row.status}`} />
-                    <span className="w-16 text-right text-xs tabular-nums text-ink-muted">Score {formatCount(row.score)}</span>
+                    <span className="flex flex-none flex-col items-end gap-1">
+                      <Chip label={statusLabel(row.status)} kind={`status-${row.status}`} />
+                      <span className="text-xs tabular-nums text-ink-muted">Score {formatCount(row.score)}</span>
+                    </span>
                     <ChevronRight className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
                   </button>
                 </li>

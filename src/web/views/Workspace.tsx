@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { Segmented } from '@/components/Segmented';
-import { FitRing } from '@/components/FitRing';
+import { RowAvatar } from '@/components/FitRing';
 import { Media } from '@/components/Media';
 import { StatusPill } from '@/components/Chip';
 import { formatCount } from '@/lib/format';
-import { statusLabel } from '@/lib/labels';
+import { campaignNextStep, statusLabel } from '@/lib/labels';
 import type { CampaignsPayload, PeoplePayload } from '../../shared/api-contract';
 
 export type WorkspaceView = 'outreach' | 'people' | 'campaigns';
@@ -14,6 +14,14 @@ export function WorkspaceSwitch({ view, onView }: { view: WorkspaceView; onView:
 }
 
 const PAGE = 60;
+
+/** Holds on to the record opened by default, so a search, sort or refetch does not swap it out mid-edit. */
+function useStickyDefault(first: string | null, exists: (id: string) => boolean): string | null {
+  const [kept, setKept] = useState(first);
+  const next = kept !== null && exists(kept) ? kept : first;
+  if (next !== kept) setKept(next);
+  return next;
+}
 
 function Panes({ label, tools, list, children }: { label: string; tools: ReactNode; list: ReactNode; children: ReactNode }) {
   return (
@@ -50,7 +58,8 @@ export function PeoplePanes({ payload, selected, onSelect, onTable, focusIds, on
   const rows = scoped
     .filter((person) => (status === '' || person.status === status) && (needle === '' || [person.name, person.headline, person.company].some((text) => text.toLowerCase().includes(needle))))
     .sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : sort === 'newest' ? b.discoveredAt.localeCompare(a.discoveredAt) : (b.score ?? -1) - (a.score ?? -1)));
-  const open = selected ?? rows[0]?.id ?? null;
+  const fallback = useStickyDefault(rows[0]?.id ?? null, (id) => scoped.some((person) => person.id === id));
+  const open = selected ?? fallback;
   return (
     <Panes
       label="People"
@@ -77,7 +86,7 @@ export function PeoplePanes({ payload, selected, onSelect, onTable, focusIds, on
           {rows.slice(0, shown).map((person) => (
             <li key={person.id}>
               <button type="button" aria-current={person.id === open ? 'true' : undefined} onClick={() => onSelect(person.id)} className="ws-row">
-                {person.score === null ? <Media kind="person" mediaKey={person.mediaKey} label={person.name} className="mx-1 h-9 w-9 shrink-0 text-xs" /> : <FitRing fit={person.score} size={36}><Media kind="person" mediaKey={person.mediaKey} label={person.name} className="h-9 w-9 shrink-0 text-xs" /></FitRing>}
+                <RowAvatar score={person.score} mediaKey={person.mediaKey} label={person.name} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-2"><b className="min-w-0 flex-1 truncate">{person.name}</b></span>
                   <span className="flex items-center gap-2"><small className="min-w-0 flex-1 truncate">{person.company || person.headline}</small>{person.status === null ? null : <StatusPill status={person.status} />}</span>
@@ -106,7 +115,8 @@ export function CampaignPanes({ payload, selected, onSelect, onTable, detail }: 
   const rows = payload.campaigns
     .filter((campaign) => campaign.archivedAt === null && (needle === '' || [campaign.company, campaign.roleTitle].some((text) => text.toLowerCase().includes(needle))))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const open = selected ?? rows[0]?.campaignId ?? null;
+  const fallback = useStickyDefault(rows[0]?.campaignId ?? null, (id) => payload.campaigns.some((campaign) => campaign.campaignId === id));
+  const open = selected ?? fallback;
   return (
     <Panes
       label="Campaigns"
@@ -125,7 +135,7 @@ export function CampaignPanes({ payload, selected, onSelect, onTable, detail }: 
                 <span className="min-w-0 flex-1">
                   <b className="block truncate">{campaign.company}</b>
                   <small className="block truncate">{campaign.roleTitle}</small>
-                  <small className="block truncate">{campaign.replied > 0 ? `${formatCount(campaign.replied)} replied` : campaign.accepted > 0 ? `${formatCount(campaign.accepted)} accepted, say hi` : campaign.contacted > 0 ? `${formatCount(campaign.contacted)} waiting` : 'Ready to contact'}</small>
+                  <small className="block truncate">{campaignNextStep(campaign)}</small>
                 </span>
               </button>
             </li>

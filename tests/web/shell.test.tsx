@@ -13,14 +13,16 @@ const render = (needCount: number, extra: { goals?: typeof goals; nextInterview?
 );
 
 describe('Shell', () => {
-  it('shows the brand and the seven tabs in order', () => {
+  it('shows the brand and the tabs in order, with Campaigns and People left to the workspace switch', () => {
     const html = render(0);
     expect(html).toContain('J*b Hunt');
-    const labels = ['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Chat', 'Settings'];
+    const labels = ['Board', 'Outreach', 'Insights', 'Chat', 'Settings'];
+    expect(html).not.toContain('>Campaigns<');
+    expect(html).not.toContain('>People<');
     const at = labels.map((l) => html.indexOf(`>${l}<`));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(TABS.map((t) => t.label)).toEqual(labels);
+    expect(TABS.map((t) => t.label)).toEqual(['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Chat', 'Settings']);
   });
 
   it('keeps the wordmark out of the heading outline and names the page with one h1', () => {
@@ -98,7 +100,7 @@ describe('Shell', () => {
         <p>body</p>
       </Shell>,
     );
-    expect(html.match(/aria-disabled="true"/g)).toHaveLength(TABS.length - 1);
+    expect(html.match(/aria-disabled="true"/g)).toHaveLength(TABS.length - 3);
     expect(html).toMatch(/aria-current="page"(?![^>]*aria-disabled)/);
   });
 });

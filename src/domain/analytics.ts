@@ -409,6 +409,7 @@ export function campaignRollup(state: AnalyticsInput): CampaignRollup[] {
       targets: targets.length,
       contacted: targets.filter((target) => CONTACTED.includes(target.status)).length,
       accepted: targets.filter((target) => ACCEPTED.includes(target.status)).length,
+      toGreet: targets.filter((target) => target.status === 'connected').length,
       replied,
       topScore: scores.length === 0 ? null : Math.max(...scores),
       createdAt: campaign.createdAt,

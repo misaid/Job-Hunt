@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { setCampaignArchived } from '@/lib/api';
 import { errorMessage } from '@/lib/error-message';
 import { formatCount } from '@/lib/format';
-import { statusLabel } from '@/lib/labels';
+import { campaignNextStep, statusLabel } from '@/lib/labels';
 import { countBy } from '@/lib/count-by';
 import { useToggle } from '@/lib/use-toggle';
 import type { CampaignsPayload } from '../../shared/api-contract';
@@ -165,7 +165,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                   </div>
                   <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="sr-only">{progress}% contacted</div>
                   <span className="w-44 text-right text-sm text-ink max-sm:w-auto max-sm:basis-full max-sm:pl-[3.25rem] max-sm:text-left">
-                    {campaign.replied > 0 ? `${formatCount(campaign.replied)} replied` : campaign.accepted > 0 ? `${formatCount(campaign.accepted)} accepted, say hi` : campaign.contacted > 0 ? `${formatCount(campaign.contacted)} waiting` : 'Ready to contact'}
+                    {campaignNextStep(campaign)}
                     {campaign.topScore === null ? null : <span className="block text-xs text-ink-muted">Top score {formatCount(campaign.topScore)}</span>}
                   </span>
                 </div>

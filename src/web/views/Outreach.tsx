@@ -14,16 +14,16 @@ import { Spinner } from '@/components/Spinner';
 import ReviewDialog from '@/components/ReviewDialog';
 import { Media } from '@/components/Media';
 import { PersonContext } from '@/components/PersonContext';
-import { FitRing } from '@/components/FitRing';
+import { FitRing, RowAvatar } from '@/components/FitRing';
 import { Button } from '@/components/ui/button';
 import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
-import { backLabel, conversation, currentDraft, isTypingTarget, nextAfter, orderFirstMessageVariants, peopleFromRungs, queueFromRungs, SNOOZE_CHOICES, stepId, triageAction, triageProgress, type Conversation, type DirectoryEntry, type DirectorySort, type QueueGroup } from '@/lib/outreach';
+import { backLabel, bubbles, conversation, currentDraft, isTypingTarget, nextAfter, orderFirstMessageVariants, peopleFromRungs, queueFromRungs, SNOOZE_CHOICES, stepId, triageAction, triageProgress, type Conversation, type DirectoryEntry, type DirectorySort, type QueueGroup } from '@/lib/outreach';
 import { formatAge } from '@/lib/format';
 import { useIsPhone } from '@/lib/media';
 import { lockBodyScroll } from '@/lib/modal-focus';
 import { summarizeAccepted, summarizeInbox } from '@/lib/checks';
-import type { CheckAcceptedResult, CheckInboxResult, DraftCheck, PersonDetailPayload, ReadAndDraftResult, SummaryPayload, VariantDraftResult, VariantsPayload } from '../../shared/api-contract';
+import type { CheckAcceptedResult, CheckInboxResult, DraftCheck, PersonDetailPayload, PersonInteractionRow, ReadAndDraftResult, SummaryPayload, VariantDraftResult, VariantsPayload } from '../../shared/api-contract';
 import type { SnoozedEntry } from '../../shared/analytics-contract';
 
 const CHECK_FAILED_TEXT = 'Could not check the draft. Try again.';
@@ -32,7 +32,8 @@ const TONE_DOT = { mint: 'bg-mint-ink', accent: 'bg-accent-ink', sun: 'bg-sun-in
 
 interface PaneCommands { read: () => void; review: () => void; snooze: () => void }
 
-export interface PaneMemory { text: string | null; read: ReadAndDraftResult | null; /** The say-hi variant picked for this person, so the send still counts toward it. */ variantId?: string | null }
+type ThreadRead = ReadAndDraftResult & { /** Reply previews already on record when the thread was read. */ knownReplies: readonly string[] };
+export interface PaneMemory { text: string | null; read: ThreadRead | null; /** The say-hi variant picked for this person, so the send still counts toward it. */ variantId?: string | null }
 export type DraftMemory = Map<string, PaneMemory>;
 
 interface SnoozedRow { personId: string; title: string; subtitle: string; until: string }
@@ -51,9 +52,11 @@ export interface OutreachProps {
   onSendingChange?: (sending: boolean) => void;
   insideWorkspace?: boolean;
   showPersonContext?: boolean;
+  reloadKey?: number;
 }
 
-export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, initialPersonId = null, memory: sharedMemory, triage: sharedTriage, onTriageChange, browserBusy = null, onSendingChange: reportSending, insideWorkspace = false, showPersonContext = false }: OutreachProps) {
+export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, initialPersonId = null, memory: sharedMemory, triage: sharedTriage, onTriageChange, browserBusy = null, onSendingChange: reportSending, insideWorkspace = false, showPersonContext = false, reloadKey = 0 }: OutreachProps) {
+  const [contextDetail, setContextDetail] = useState<PersonDetailPayload | null>(null);
   // People snoozed from this screen, kept for the empty state and its Undo. The server hides them too; this hides them at once.
   const [snoozed, setSnoozed] = useState<ReadonlyMap<string, { name: string; until: string }>>(new Map());
   const [woken, setWoken] = useState<ReadonlySet<string>>(new Set());
@@ -174,6 +177,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const [checksRefused, setChecksReadonly] = useState(false);
   const checksReadonly = checksRefused || !useActionsAvailable();
   const checkRunning = useRef(false);
+  const [checksDone, setChecksDone] = useState(0);
   const runCheck = async (kind: 'inbox' | 'accepted'): Promise<void> => {
     if (checkRunning.current || checksReadonly || browserBusy !== null || sending) return;
     checkRunning.current = true;
@@ -184,6 +188,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
         ? summarizeInbox(await postJson<CheckInboxResult>('/api/check-inbox', {}))
         : summarizeAccepted(await postJson<CheckAcceptedResult>('/api/check-accepted', {}));
       setToast({ id: Date.now(), text });
+      setChecksDone((count) => count + 1);
       refresh();
     } catch (err) {
       const described = describeActionError(err);
@@ -264,7 +269,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   const position = current === null ? 0 : ids.indexOf(current.personId) + 1;
 
   const paneFor = (open: NonNullable<typeof current>, phonePane?: PhonePane): React.JSX.Element => (
-    <PersonPane key={open.personId} personId={open.personId} mediaKey={open.mediaKey} snoozedAt={open.snoozedAt} title={open.title} subtitle={open.subtitle} score={open.score} rung={open.rung} readAlways={mode === 'all'} onSnooze={snooze} onSkip={open.rung === 'accepted_not_messaged' || open.rung === 'drafted_unsent' || open.rung === 'replied_awaiting' ? skip : undefined} campaignId={open.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} {...(phonePane === undefined ? {} : { phone: phonePane })} />
+    <PersonPane key={open.personId} personId={open.personId} reloadKey={`${reloadKey}.${checksDone}`} onDetail={setContextDetail} mediaKey={open.mediaKey} snoozedAt={open.snoozedAt} title={open.title} subtitle={open.subtitle} score={open.score} rung={open.rung} readAlways={mode === 'all'} onSnooze={snooze} onSkip={open.rung === 'accepted_not_messaged' || open.rung === 'drafted_unsent' || open.rung === 'replied_awaiting' ? skip : undefined} campaignId={open.campaignId} memory={memory} focusNext={focusNext} onOpenPerson={onOpenPerson} locked={sending} onSendingChange={onPaneSending} onHoldChange={setHolding} onSent={sent} commands={commands} onToast={setToast} browserBusy={browserBusy} {...(phonePane === undefined ? {} : { phone: phonePane })} />
   );
 
   return (
@@ -365,7 +370,7 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
             <div ref={paneRef} data-person-pane className="min-w-0">
               {paneFor(current)}
             </div>
-            {showPersonContext && !triage ? <PersonContext key={current.personId} personId={current.personId} {...(onOpenPerson === undefined ? {} : { onOpenPerson })} /> : null}
+            {showPersonContext && !triage ? <PersonContext key={current.personId} personId={current.personId} data={contextDetail?.person.id === current.personId ? contextDetail : null} {...(onOpenPerson === undefined ? {} : { onOpenPerson })} /> : null}
           </div>
           )}
         </>
@@ -515,7 +520,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                         className={`pick-row block h-full w-full rounded-xl px-2.5 py-2.5 text-left ${on ? 'bg-accent' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
                       >
                         <span className="flex items-center gap-2.5">
-                          {(entry.score ?? null) === null ? <Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="mx-1 h-9 w-9" /> : <FitRing fit={entry.score ?? null} size={36}><Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" /></FitRing>}
+                          <RowAvatar score={entry.score ?? null} mediaKey={entry.mediaKey} label={entry.title} />
                           <span className="min-w-0 flex-1">
                             <b className="block truncate text-sm text-ink">{entry.title}</b>
                             <small className={`block truncate text-xs ${on ? 'text-ink' : 'text-ink-muted'}`}>{entry.subtitle}</small>
@@ -585,7 +590,7 @@ function PhoneQueue({ groups, onPick, snoozed, onWake }: { groups: QueueGroup[];
             {group.entries.map((entry) => (
               <li key={entry.personId}>
                 <button type="button" onClick={() => onPick(entry.personId)} className="flex min-h-[4.25rem] w-full items-center gap-3 px-4 py-2.5 text-left active:bg-surface-2">
-                  {(entry.score ?? null) === null ? <Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="mx-1 h-9 w-9" /> : <FitRing fit={entry.score ?? null} size={36}><Media kind="person" mediaKey={entry.mediaKey} label={entry.title} className="h-9 w-9" /></FitRing>}
+                  <RowAvatar score={entry.score ?? null} mediaKey={entry.mediaKey} label={entry.title} />
                   <span className="min-w-0 flex-1">
                     <b className="block truncate text-[15px] text-ink">{entry.title}</b>
                     <small className="block truncate text-sm text-ink-muted">{entry.subtitle}</small>
@@ -640,7 +645,21 @@ function PhoneDetail({ onClose, children }: { onClose: () => void; children: Rea
   );
 }
 
-function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlways, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onHoldChange, onSent, commands, onToast, browserBusy, phone }: {
+const isPreviewOf = (preview: string, message: string): boolean => {
+  const cut = preview.replace(/(…|\.\.\.)$/, '');
+  return cut === preview ? message === preview : message.startsWith(cut);
+};
+
+/** A read is a snapshot, so replies a later inbox check found are added under it. */
+function withLaterReplies(convo: Conversation, read: ThreadRead, interactions: readonly PersonInteractionRow[]): Conversation {
+  const later = bubbles(interactions).filter((bubble) => bubble.unopened && !read.knownReplies.includes(bubble.id)
+    && !read.messages.some((message) => message.direction === 'in' && isPreviewOf(bubble.text, message.text)));
+  return later.length === 0 ? convo : { ...convo, messages: [...convo.messages, ...later] };
+}
+
+function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlways, snoozedAt, onSnooze, onSkip, campaignId, memory, focusNext, onOpenPerson, locked, onSendingChange, onHoldChange, onSent, commands, onToast, browserBusy, phone, reloadKey, onDetail }: {
+  reloadKey: string;
+  onDetail: (detail: PersonDetailPayload | null) => void;
   phone?: PhonePane;
   browserBusy: string | null;
   onToast: (toast: ToastMessage) => void;
@@ -648,13 +667,14 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
   onSnooze: (personId: string, days: number) => Promise<void>; onSkip: ((personId: string, campaignId: string | undefined, rung: string) => Promise<void>) | undefined; campaignId: string | undefined; onOpenPerson: ((personId: string) => void) | undefined;
 }) {
   const waiting = readAlways || rung === 'replied_awaiting';
-  const { data, error, reload } = useEndpoint<PersonDetailPayload>(`/api/person/${encodeURIComponent(personId)}`);
+  const { data, error, reload } = useEndpoint<PersonDetailPayload>(`/api/person/${encodeURIComponent(personId)}`, reloadKey);
+  useEffect(() => { onDetail(data); }, [data, onDetail]);
   const base = `/api/person/${encodeURIComponent(personId)}`;
   const savedDraft = data === null ? null : currentDraft(data.interactions);
   const kept = memory.current.get(personId);
   const [text, setText] = useState<string | null>(kept?.text ?? null);
   const [cleared, setCleared] = useState(false);
-  const [read, setRead] = useState<ReadAndDraftResult | null>(kept?.read ?? null);
+  const [read, setRead] = useState<ThreadRead | null>(kept?.read ?? null);
   const [variantId, setVariantId] = useState<string | null>(kept?.variantId ?? null);
   /** The variant whose answer last landed in the editor. The radio and the review always fall back to it, never to a pick that did not land. */
   const seededId = useRef<string | null>(kept?.variantId ?? null);
@@ -717,7 +737,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
 
   const draft = cleared ? null : text ?? savedDraft?.text ?? null;
   const convo = read !== null
-    ? conversation([], { readAt: new Date().toISOString(), sentiment: read.sentiment, messages: read.messages })
+    ? withLaterReplies(conversation([], { readAt: new Date().toISOString(), sentiment: read.sentiment, messages: read.messages }), read, data?.interactions ?? [])
     : data === null ? null : conversation(data.interactions, data.thread);
 
   const fail = (err: unknown): ActionError => {
@@ -786,7 +806,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
     const editsAtStart = edits.current;
     try {
       const result = await postJson<ReadAndDraftResult>(`${base}/read-and-draft`, {});
-      setRead(result);
+      setRead({ ...result, knownReplies: bubbles(data?.interactions ?? []).filter((bubble) => bubble.unopened).map((bubble) => bubble.id) });
       const seed = draftSeed(result, editsAtStart, edits.current, flow.state.reviewing || flow.sending);
       if (seed !== null) {
         edits.current += 1;

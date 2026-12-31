@@ -17,7 +17,7 @@ const css = (file: string) => fs.readFileSync(path.resolve(__dirname, '../../src
 describe('campaign archive toast', () => {
   const row = (over: Partial<CampaignsPayload['campaigns'][number]> = {}) => ({
     campaignId: 'c1', company: 'Acme', roleTitle: 'Data Engineer', status: 'active', archivedAt: null as string | null, companyMediaKey: null,
-    targets: 12, contacted: 3, accepted: 2, replied: 1, topScore: 61, createdAt: '2026-10-15T00:00:00.000Z', ...over,
+    targets: 12, contacted: 3, accepted: 2, toGreet: 2, replied: 1, topScore: 61, createdAt: '2026-10-15T00:00:00.000Z', ...over,
   });
 
   it('archives with a toast that offers Undo, and Undo calls the inverse route', async () => {

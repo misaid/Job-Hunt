@@ -176,14 +176,17 @@ async function shootScreens(browser: Browser, base: string, dir: string): Promis
       : { viewport: { width: 1360, height: SHOT_HEIGHT[shot.tab] ?? 700 }, colorScheme: shot.scheme, deviceScaleFactor: 2 });
     const page: Page = await ctx.newPage();
     await page.addInitScript(() => { try { localStorage.setItem('jh-profanity-filter', 'off'); } catch { /* ignore */ } });
-    await page.goto(base);
-    await page.waitForSelector('[data-stage]', { state: 'attached' });
-    await page.locator('nav[aria-label="Sections"] button', { hasText: shot.tab }).first().evaluate((el) => (el as HTMLElement).click());
+    await page.goto(`${base}#/${shot.tab.toLowerCase()}`);
+    await page.waitForSelector('main', { state: 'attached' });
     await page.waitForTimeout(2200);
     // Settings opens on Limits, where the demo key shows as not working; Themes is the pane worth showing.
     if (shot.tab === 'Settings') {
       await page.getByRole('tab', { name: 'Themes' }).or(page.getByRole('button', { name: 'Themes', exact: true })).first().click();
       await page.waitForTimeout(800);
+    }
+    if (shot.tab === 'Campaigns') {
+      await page.locator('main button', { hasText: 'Acme Robotics' }).first().click();
+      await page.waitForTimeout(1200);
     }
     await page.evaluate(() => {
       for (const el of document.querySelectorAll<HTMLElement>('body *')) {

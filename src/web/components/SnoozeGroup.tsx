@@ -1,3 +1,4 @@
+import { MenuDetails } from '@/components/MenuDetails';
 import { SNOOZE_CHOICES } from '@/lib/outreach';
 
 export interface SnoozeGroupProps {
@@ -9,7 +10,7 @@ export interface SnoozeGroupProps {
 export function SnoozeGroup({ disabled, onSnooze, menu = false }: SnoozeGroupProps) {
   if (menu) {
     return (
-      <details className="filter-menu filter-menu-up">
+      <MenuDetails className="filter-menu filter-menu-up">
         <summary>Snooze</summary>
         <span role="group" aria-label="Snooze" className="filter-menu-pop">
           {SNOOZE_CHOICES.map((choice) => (
@@ -24,7 +25,7 @@ export function SnoozeGroup({ disabled, onSnooze, menu = false }: SnoozeGroupPro
             </button>
           ))}
         </span>
-      </details>
+      </MenuDetails>
     );
   }
   return (

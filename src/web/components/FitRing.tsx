@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Media } from '@/components/Media';
 import { FIT_PILL, FIT_STROKE } from '@/components/JobCard';
 import { fitTone } from '@/lib/board';
 import { cn } from '@/lib/utils';
@@ -30,4 +31,9 @@ export function FitRing({ fit, size, children, className }: { fit: number | null
       <span className="sr-only">{label}</span>
     </span>
   );
+}
+
+export function RowAvatar({ score, mediaKey, label }: { score: number | null; mediaKey: string | null; label: string }) {
+  if (score === null) return <Media kind="person" mediaKey={mediaKey} label={label} className="mx-1 h-9 w-9" />;
+  return <FitRing fit={score} size={36}><Media kind="person" mediaKey={mediaKey} label={label} className="h-9 w-9" /></FitRing>;
 }
