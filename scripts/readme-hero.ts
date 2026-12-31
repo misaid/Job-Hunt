@@ -181,7 +181,7 @@ async function shootScreens(browser: Browser, base: string, dir: string): Promis
     await page.waitForTimeout(2200);
     // Settings opens on Limits, where the demo key shows as not working; Themes is the pane worth showing.
     if (shot.tab === 'Settings') {
-      await page.getByRole('tab', { name: 'Themes' }).or(page.getByRole('button', { name: 'Themes', exact: true })).first().click();
+      await page.getByRole('tab', { name: 'Themes' }).or(page.getByRole('button', { name: /^Themes/ })).first().click();
       await page.waitForTimeout(800);
     }
     if (shot.tab === 'Campaigns') {

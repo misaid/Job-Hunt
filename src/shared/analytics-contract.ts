@@ -168,8 +168,6 @@ export interface CampaignRollup {
   targets: number;
   contacted: number;
   accepted: number;
-  /** Accepted and not messaged yet. */
-  toGreet: number;
   replied: number;
   topScore: number | null;
   createdAt: string;

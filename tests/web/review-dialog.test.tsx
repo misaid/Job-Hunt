@@ -11,12 +11,12 @@ const review: ReviewResult = {
 };
 
 describe('ReviewDialog', () => {
-  it('shows the exact text, recipient, profile link, checks and the named confirm button', () => {
+  it('shows the exact text, recipient, profile link, the named confirm button, and no list of rules that passed', () => {
     const html = renderToStaticMarkup(<ReviewDialog review={review} onConfirm={noop} onCancel={noop} sending={false} error={null} />);
     expect(html).toContain('Hi Mohamed, quick question about your team.');
     expect(html).toContain('Mohamed Said');
     expect(html).toContain('https://www.linkedin.com/in/mohamed-said');
-    expect(html).toContain('No forbidden characters');
+    expect(html).not.toContain('No forbidden characters');
     expect(html).toContain('>Yes, send to Mohamed Said<');
   });
   it('disables confirm and says Sending while sending', () => {

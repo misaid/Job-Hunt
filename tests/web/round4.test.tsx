@@ -21,8 +21,8 @@ const perf: PerfPayload = {
   jobHeatmap: { weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'], rows: [], max: 0 },
   pipeline: [{ stage: 'applied', label: 'Applied', count: 5 }, { stage: 'offer', label: 'Offer', count: 1 }],
   leaderboard: [
-    { campaignId: 'c1', company: 'Acme', roleTitle: 'Data Engineer', status: 'active', archivedAt: null, companyMediaKey: null, targets: 10, contacted: 6, accepted: 4, toGreet: 4, replied: 3, topScore: 70, createdAt: '2026-10-01T00:00:00.000Z' },
-    { campaignId: 'c2', company: 'Globex', roleTitle: 'SRE', status: 'active', archivedAt: null, companyMediaKey: null, targets: 10, contacted: 4, accepted: 1, toGreet: 1, replied: 0, topScore: 50, createdAt: '2026-10-01T00:00:00.000Z' },
+    { campaignId: 'c1', company: 'Acme', roleTitle: 'Data Engineer', status: 'active', archivedAt: null, companyMediaKey: null, targets: 10, contacted: 6, accepted: 4, replied: 3, topScore: 70, createdAt: '2026-10-01T00:00:00.000Z' },
+    { campaignId: 'c2', company: 'Globex', roleTitle: 'SRE', status: 'active', archivedAt: null, companyMediaKey: null, targets: 10, contacted: 4, accepted: 1, replied: 0, topScore: 50, createdAt: '2026-10-01T00:00:00.000Z' },
   ],
   attention: [], attentionPeople: 0,
 };

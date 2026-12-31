@@ -1,3 +1,4 @@
+import { Pager, usePaged } from '@/components/Pager';
 import { useMemo, useState } from 'react';
 import { Archive, ArchiveRestore, ChevronRight, Megaphone } from 'lucide-react';
 import { Chip, StatusPill } from '@/components/Chip';
@@ -21,6 +22,8 @@ export interface CampaignsProps {
   onOpen: (campaignId: string) => void;
   onChanged?: () => void;
 }
+
+const PAGE_SIZE = 25;
 
 export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps) {
   const [search, setSearch] = useState('');
@@ -69,6 +72,8 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
     else arr.sort((x, y) => y.createdAt.localeCompare(x.createdAt));
     return arr;
   }, [filtered, sortKey]);
+
+  const paged = usePaged(sorted, PAGE_SIZE, JSON.stringify([needle, [...activeStatuses], showArchived, sortKey]));
 
   if (payload.campaigns.length === 0) {
     return (
@@ -131,7 +136,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
       ) : (
         <div>
         <div className="divide-y divide-line border-y border-line">
-          {sorted.map((campaign) => {
+          {paged.visible.map((campaign) => {
             const archived = isArchived(campaign);
             const progress = campaign.targets === 0 ? 0 : Math.round((campaign.contacted / campaign.targets) * 100);
             return (
@@ -197,6 +202,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
         </div>
         </div>
       )}
+      <Pager label="Campaign pages" page={paged.page} size={PAGE_SIZE} total={sorted.length} onPage={paged.setPage} />
       <Toast toast={toast} onDone={dismiss} />
     </div>
   );

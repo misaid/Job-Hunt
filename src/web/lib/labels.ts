@@ -22,7 +22,7 @@ export function degreeLabel(degree: number | null): string | null {
 
 export function campaignNextStep({ replied, toGreet, accepted, contacted }: { replied: number; toGreet: number; accepted: number; contacted: number }): string {
   if (replied > 0) return `${formatCount(replied)} replied`;
-  if (toGreet > 0) return `${formatCount(toGreet)} accepted, say hi`;
+  if (toGreet > 0) return `${formatCount(toGreet)} ${accepted === 0 ? 'connected' : 'accepted'}, say hi`;
   if (accepted > 0) return `${formatCount(accepted)} messaged`;
   return contacted > 0 ? `${formatCount(contacted)} waiting` : 'Ready to contact';
 }

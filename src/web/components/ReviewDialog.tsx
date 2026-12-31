@@ -1,6 +1,5 @@
 import { useRef } from 'react';
 import { motion, useIsPresent } from 'motion/react';
-import { Check } from 'lucide-react';
 import { Media } from '@/components/Media';
 import { Button } from '@/components/ui/button';
 import { useModalFocus } from '@/lib/modal-focus';
@@ -36,9 +35,6 @@ export default function ReviewDialog({ review, onConfirm, onCancel, sending, err
           </div>
         </div>
         <p className="whitespace-pre-line rounded-xl bg-surface-2 p-3 text-sm text-ink">{review.text}</p>
-        <ul className="space-y-0.5 text-xs">
-          {review.checks.map((line) => <li key={line} className="flex items-start gap-1 text-mint-ink"><Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{line}</li>)}
-        </ul>
         {error === null ? null : <p role="alert" className="rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink">{error.text}</p>}
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
           <Button type="button" variant="soft" data-autofocus disabled={sending} className="px-3.5 pointer-coarse:h-11" onClick={onCancel}>{locked ? 'Close' : 'Back to editing'}</Button>

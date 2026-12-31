@@ -60,7 +60,9 @@ it is not a defence against another program running as you.
 ### Settings
 ![Settings tab](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/settings.png)
 
-Settings has seven sections: **Limits** (caps, goals, delays, quiet hours), **Chat**, **Prompts** (below), **Variants**, **Themes**, **Usage** and **Your data**.
+Settings has seven sections: **Limits** (caps, goals, delays, quiet hours), **Chat**, **Prompts** (below), **Variants**, **Themes**, **Usage** and **Your data**. On a wide screen they sit in a left column, grouped under Sending, Assistant and This app.
+
+The People and Campaigns lists show 25 at a time, with page controls underneath.
 
 ### Dark mode and phones
 

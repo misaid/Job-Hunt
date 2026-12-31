@@ -22,6 +22,7 @@ import { backLabel, bubbles, conversation, currentDraft, isTypingTarget, nextAft
 import { formatAge } from '@/lib/format';
 import { useIsPhone } from '@/lib/media';
 import { lockBodyScroll } from '@/lib/modal-focus';
+import { previewShowsText } from '../../shared/preview.js';
 import { summarizeAccepted, summarizeInbox } from '@/lib/checks';
 import type { CheckAcceptedResult, CheckInboxResult, DraftCheck, PersonDetailPayload, PersonInteractionRow, ReadAndDraftResult, SummaryPayload, VariantDraftResult, VariantsPayload } from '../../shared/api-contract';
 import type { SnoozedEntry } from '../../shared/analytics-contract';
@@ -32,7 +33,7 @@ const TONE_DOT = { mint: 'bg-mint-ink', accent: 'bg-accent-ink', sun: 'bg-sun-in
 
 interface PaneCommands { read: () => void; review: () => void; snooze: () => void }
 
-type ThreadRead = ReadAndDraftResult & { /** Reply previews already on record when the thread was read. */ knownReplies: readonly string[] };
+type ThreadRead = ReadAndDraftResult & { /** Reply previews already on record when the thread was read. */ knownReplies: readonly string[] | null };
 export interface PaneMemory { text: string | null; read: ThreadRead | null; /** The say-hi variant picked for this person, so the send still counts toward it. */ variantId?: string | null }
 export type DraftMemory = Map<string, PaneMemory>;
 
@@ -645,15 +646,14 @@ function PhoneDetail({ onClose, children }: { onClose: () => void; children: Rea
   );
 }
 
-const isPreviewOf = (preview: string, message: string): boolean => {
-  const cut = preview.replace(/(…|\.\.\.)$/, '');
-  return cut === preview ? message === preview : message.startsWith(cut);
-};
+const replyIds = (interactions: readonly PersonInteractionRow[]): string[] => bubbles(interactions).filter((bubble) => bubble.unopened).map((bubble) => bubble.id);
 
 /** A read is a snapshot, so replies a later inbox check found are added under it. */
 function withLaterReplies(convo: Conversation, read: ThreadRead, interactions: readonly PersonInteractionRow[]): Conversation {
-  const later = bubbles(interactions).filter((bubble) => bubble.unopened && !read.knownReplies.includes(bubble.id)
-    && !read.messages.some((message) => message.direction === 'in' && isPreviewOf(bubble.text, message.text)));
+  const known = read.knownReplies;
+  if (known === null) return convo;
+  const later = bubbles(interactions).filter((bubble) => bubble.unopened && !known.includes(bubble.id)
+    && !read.messages.some((message) => message.direction === 'in' && previewShowsText(bubble.text, message.text)));
   return later.length === 0 ? convo : { ...convo, messages: [...convo.messages, ...later] };
 }
 
@@ -675,6 +675,10 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
   const [text, setText] = useState<string | null>(kept?.text ?? null);
   const [cleared, setCleared] = useState(false);
   const [read, setRead] = useState<ThreadRead | null>(kept?.read ?? null);
+  // Read before the record arrived: what it holds on arrival is what the read already covered.
+  useEffect(() => {
+    if (data !== null) setRead((current) => (current?.knownReplies === null ? { ...current, knownReplies: replyIds(data.interactions) } : current));
+  }, [data, read]);
   const [variantId, setVariantId] = useState<string | null>(kept?.variantId ?? null);
   /** The variant whose answer last landed in the editor. The radio and the review always fall back to it, never to a pick that did not land. */
   const seededId = useRef<string | null>(kept?.variantId ?? null);
@@ -806,7 +810,7 @@ function PersonPane({ personId, mediaKey, title, subtitle, score, rung, readAlwa
     const editsAtStart = edits.current;
     try {
       const result = await postJson<ReadAndDraftResult>(`${base}/read-and-draft`, {});
-      setRead({ ...result, knownReplies: bubbles(data?.interactions ?? []).filter((bubble) => bubble.unopened).map((bubble) => bubble.id) });
+      setRead({ ...result, knownReplies: data === null ? null : replyIds(data.interactions) });
       const seed = draftSeed(result, editsAtStart, edits.current, flow.state.reviewing || flow.sending);
       if (seed !== null) {
         edits.current += 1;

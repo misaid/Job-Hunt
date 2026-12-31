@@ -76,15 +76,6 @@ describe('campaignRollup', () => {
     });
   });
 
-  it('counts as still to greet only the accepted people who have not been messaged', () => {
-    const [rollup] = campaignRollup(state({
-      campaigns: [campaign('cmp_1', 'Acme')],
-      people: [person(1), person(2), person(3)],
-      targets: [target('cmp_1', 'per_1', 40, 'connected'), target('cmp_1', 'per_2', 55, 'messaged'), target('cmp_1', 'per_3', 61, 'replied')],
-    }));
-    expect(rollup).toMatchObject({ accepted: 3, toGreet: 1 });
-  });
-
   it('leaves topScore null for a campaign with no targets', () => {
     const [rollup] = campaignRollup(state({ campaigns: [campaign('cmp_1', 'Acme')] }));
     expect(rollup?.topScore).toBeNull();

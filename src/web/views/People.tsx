@@ -5,6 +5,7 @@ import { EmptyState, FilterEmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
+import { PAGE_BTN, PAGE_GROUP, Pager, pageItems } from '@/components/Pager';
 import { SortHeader, type SortDirection } from '@/components/SortableHeader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useIsPhone } from '@/lib/media';
@@ -26,21 +27,7 @@ export interface PeopleProps {
 /** Rows per page. A roster of hundreds as one table is thousands of nodes: switching to this tab froze the page. */
 const PAGE_SIZE = 60;
 
-const PAGE_GROUP = 'inline-flex items-center gap-0.5 rounded-xl bg-surface-2 p-0.5 shadow-[inset_0_0_0_1px_var(--jh-line)]';
-const PAGE_BTN = 'h-7 rounded-lg px-2.5 font-medium text-ink hover:bg-surface disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-11 pointer-coarse:px-4';
-
-
-export function pageItems(current: number, count: number): (number | 'gap')[] {
-  const wanted = new Set([0, count - 1, current - 1, current, current + 1]);
-  const pages = [...wanted].filter((n) => n >= 0 && n < count).sort((a, b) => a - b);
-  const items: (number | 'gap')[] = [];
-  pages.forEach((n, i) => {
-    const before = pages[i - 1];
-    if (before !== undefined && n - before > 1) items.push(n - before === 2 ? n - 1 : 'gap');
-    items.push(n);
-  });
-  return items;
-}
+export { pageItems };
 
 export default function People({ payload, onOpen, onOpenCampaign, focusIds, onClearFocus }: PeopleProps) {
   const phone = useIsPhone();
@@ -311,29 +298,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
           </TableBody>
         </Table>
       )}
-      {!paged ? null : (
-        <nav aria-label="People pages" className="flex flex-wrap items-center justify-between gap-3 pt-3 text-xs text-ink-muted">
-          <span role="status" className="tabular-nums">{formatCount(current * PAGE_SIZE + 1)}–{formatCount(Math.min(sorted.length, (current + 1) * PAGE_SIZE))} of {formatCount(sorted.length)}</span>
-          <div className={PAGE_GROUP}>
-            <button type="button" data-prev-page disabled={current === 0} className={PAGE_BTN} onClick={() => goToPage(current - 1)}>Previous</button>
-            {pageItems(current, pageCount).map((item, i) => item === 'gap'
-              ? <span key={`gap-${i}`} aria-hidden="true" className="px-1 max-sm:hidden">…</span>
-              : (
-                <button
-                  key={item}
-                  type="button"
-                  aria-label={`Page ${item + 1}`}
-                  aria-current={item === current ? 'page' : undefined}
-                  className={`h-7 min-w-7 rounded-lg px-2 font-medium tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-primary text-primary-foreground' : 'text-ink hover:bg-surface'}`}
-                  onClick={() => goToPage(item)}
-                >
-                  {item + 1}
-                </button>
-              ))}
-            <button type="button" data-next-page disabled={current >= pageCount - 1} className={PAGE_BTN} onClick={() => goToPage(current + 1)}>Next</button>
-          </div>
-        </nav>
-      )}
+      <Pager label="People pages" page={current} size={PAGE_SIZE} total={sorted.length} onPage={goToPage} />
     </div>
   );
 }
