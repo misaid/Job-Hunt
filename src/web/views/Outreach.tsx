@@ -176,7 +176,8 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
   // The two header checks. One runs at a time; the ref stops a second click in the same tick before the buttons are disabled.
   const [checking, setChecking] = useState<'inbox' | 'accepted' | null>(null);
   const [checksRefused, setChecksReadonly] = useState(false);
-  const checksReadonly = checksRefused || !useActionsAvailable();
+  const actionsOn = useActionsAvailable();
+  const checksReadonly = checksRefused || !actionsOn;
   const checkRunning = useRef(false);
   const [checksDone, setChecksDone] = useState(0);
   const runCheck = async (kind: 'inbox' | 'accepted'): Promise<void> => {
