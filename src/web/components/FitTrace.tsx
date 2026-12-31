@@ -7,7 +7,7 @@ type Fit = NonNullable<JobDetailPayload['fit']>;
 
 const BAR = { mint: 'bg-mint', sun: 'bg-sun', coral: 'bg-coral', mute: 'bg-line' } as const;
 const INK = { mint: 'text-mint-ink', sun: 'text-sun-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
-const chip = 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold';
+const chip = 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium';
 
 export interface FitStep { key: 'title' | 'skills' | 'location'; name: string; score: number; max: number; text: string }
 
@@ -49,7 +49,7 @@ export function FitTrace({ fit, defaultOpen = false }: { fit: Fit | null; defaul
         aria-expanded={wanted}
         aria-controls={regionId}
         onClick={() => setWanted((value) => !value)}
-        className="inline-flex items-center gap-1.5 rounded-lg text-sm font-extrabold text-ink hover:text-accent-foreground pointer-coarse:min-h-11"
+        className="inline-flex items-center gap-1.5 rounded-lg text-sm font-semibold text-ink hover:text-accent-foreground pointer-coarse:min-h-11"
       >
         How this fit was scored
         <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform duration-200 ease-out ${wanted ? 'rotate-180' : ''}`} />
@@ -74,8 +74,8 @@ function TraceBody({ fit }: { fit: Fit }) {
           return (
             <li key={step.key} data-fit-step={step.key}>
               <div className="flex items-baseline justify-between gap-3 text-sm">
-                <span className="font-bold text-ink">{step.name}</span>
-                <span className={`font-extrabold tabular-nums ${INK[tone]}`}>{step.score}/{step.max}</span>
+                <span className="font-medium text-ink">{step.name}</span>
+                <span className={`font-semibold tabular-nums ${INK[tone]}`}>{step.score}/{step.max}</span>
               </div>
               <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
                 <div data-fit-bar={tone} className={`grow-x h-full w-full rounded-full ${BAR[tone]}`} style={{ transform: `scaleX(${ratio})` }} />

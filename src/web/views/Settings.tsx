@@ -10,7 +10,7 @@ export interface SettingsProps {
   payload: SettingsPayload;
 }
 
-function NumField({ value, onChange, min, max, scale = 1, ...rest }: { value: number | ''; onChange: (value: number | '') => void; min: number; max?: number; scale?: number; id?: string; className?: string; 'aria-describedby'?: string }) {
+function NumField({ value, onChange, min, max, scale = 1, ...rest }: { value: number | ''; onChange: (value: number | '') => void; min: number; max?: number; scale?: number; id?: string; className?: string; 'aria-describedby'?: string; disabled?: boolean }) {
   return (
     <input
       {...rest}
@@ -30,7 +30,7 @@ function Section({ title, note, children }: { title: string; note?: string; chil
     <section className="grid gap-4 py-6 first:pt-0 last:pb-0 md:grid-cols-[13rem_minmax(0,52rem)] md:gap-8">
       <div>
         <h2 className="card-h">{title}</h2>
-        {note === undefined ? null : <p className="mt-1 text-[13px] leading-snug text-ink-muted">{note}</p>}
+        {note === undefined ? null : <p className="mt-1 text-sm leading-snug text-ink-muted">{note}</p>}
       </div>
       <div className="min-w-0">{children}</div>
     </section>
@@ -83,9 +83,9 @@ export default function Settings({ payload }: SettingsProps) {
             <Field label="Invites per week"><NumField min={1} value={form.invitesPerWeek} onChange={(v) => handleInput('invitesPerWeek', v)} /></Field>
             <Field label="Messages per day"><NumField min={1} value={form.messagesPerDay} onChange={(v) => handleInput('messagesPerDay', v)} /></Field>
           </div>
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Max per-campaign per day (invites)" hint="0 means no limit."><NumField min={0} value={form.maxInvitesPerCampaignPerDay} onChange={(v) => handleInput('maxInvitesPerCampaignPerDay', v)} /></Field>
-            <Field label="Max per-campaign per day (messages)" hint="0 means no limit."><NumField min={0} value={form.maxMessagesPerCampaignPerDay} onChange={(v) => handleInput('maxMessagesPerCampaignPerDay', v)} /></Field>
+          <div className="mt-2.5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Invites per campaign, per day" hint="0 means no limit."><NumField min={0} value={form.maxInvitesPerCampaignPerDay} onChange={(v) => handleInput('maxInvitesPerCampaignPerDay', v)} /></Field>
+            <Field label="Messages per campaign, per day" hint="0 means no limit."><NumField min={0} value={form.maxMessagesPerCampaignPerDay} onChange={(v) => handleInput('maxMessagesPerCampaignPerDay', v)} /></Field>
           </div>
         </Section>
 
@@ -107,13 +107,15 @@ export default function Settings({ payload }: SettingsProps) {
         </Section>
 
         <Section title="Quiet hours & follow-up" note="The timezone sets when a day starts for goals and usage.">
-          <label className="mb-4 flex w-fit cursor-pointer select-none items-center gap-2.5 rounded-lg text-sm font-semibold text-ink pointer-coarse:min-h-11">
-            <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[var(--jh-accent)] pointer-coarse:h-5 pointer-coarse:w-5" checked={form.quietHoursEnabled} onChange={(e) => handleInput('quietHoursEnabled', e.target.checked)} />
+          <label className="mb-4 flex w-full cursor-pointer flex-row-reverse justify-between select-none items-center gap-2.5 rounded-lg text-sm font-semibold text-ink pointer-coarse:min-h-11">
+            <input type="checkbox" className="switch" checked={form.quietHoursEnabled} onChange={(e) => handleInput('quietHoursEnabled', e.target.checked)} />
             <span>Enable quiet hours</span>
           </label>
           <div className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-2 sm:gap-x-4">
-            <Field label="Start hour" unit="0-23"><NumField min={0} max={23} value={form.quietHoursStartHour} onChange={(v) => handleInput('quietHoursStartHour', v)} /></Field>
-            <Field label="End hour" unit="0-23"><NumField min={0} max={23} value={form.quietHoursEndHour} onChange={(v) => handleInput('quietHoursEndHour', v)} /></Field>
+            {form.quietHoursEnabled ? (<>
+            <Field label="Start hour" unit="0-23"><NumField min={0} max={23} disabled={!form.quietHoursEnabled} value={form.quietHoursStartHour} onChange={(v) => handleInput('quietHoursStartHour', v)} /></Field>
+            <Field label="End hour" unit="0-23"><NumField min={0} max={23} disabled={!form.quietHoursEnabled} value={form.quietHoursEndHour} onChange={(v) => handleInput('quietHoursEndHour', v)} /></Field>
+            </>) : null}
             <Field label="Timezone" hint="Empty uses this computer's zone."><input type="text" value={form.timezone || ''} onChange={(e) => handleInput('timezone', e.target.value)} placeholder="host zone" /></Field>
             <Field label="Follow-up after" unit="days"><NumField min={0} value={form.followUpAfterDays} onChange={(v) => handleInput('followUpAfterDays', v)} /></Field>
           </div>
@@ -124,9 +126,9 @@ export default function Settings({ payload }: SettingsProps) {
       {dirty || saving || message !== null ? (
       <div
         data-dirty={dirty ? 'true' : 'false'}
-        className="settings-bar sticky bottom-[calc(var(--jh-nav-clear)+0.75rem+var(--jh-buddy-clear))] z-10 mt-6 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-2.5"
+        className="settings-bar sticky bottom-[calc(var(--jh-nav-clear)+0.75rem)] z-10 mt-6 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-4 py-2.5"
       >
-        <div className="min-w-0 text-[13px]">
+        <div className="min-w-0 text-sm">
           {message === null
             ? (dirty ? (
               <p key="dirty" className="swap-in inline-flex items-center gap-2 font-semibold text-sun-ink">
@@ -141,7 +143,7 @@ export default function Settings({ payload }: SettingsProps) {
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:bg-accent-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-transparent bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-accent-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2"
         >
           {saving ? 'Saving…' : 'Save settings'}
         </button>

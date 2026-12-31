@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 const PILL = 'inline-flex min-h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4 tabular-nums';
 const TONE_TEXT = { mint: 'text-mint-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
 
-/** The Markdown renderer is its own chunk: the buddy is on every tab, and only an answer needs it. Plain text until it lands. */
+/** The Markdown renderer is its own chunk: only an answer needs it. Plain text until it lands. */
 const Markdown = lazy(() => import('@/components/Markdown'));
 
 const ChatMarkdown = memo(function ChatMarkdown({ text, compact }: { text: string; compact: boolean }) {
@@ -67,7 +67,7 @@ function Trace({ steps, count, live, durationMs, startedAt }: { steps: readonly 
     ? `Used ${steps.length} ${steps.length === 1 ? 'tool' : 'tools'}`
     : durationMs !== null ? `Thought for ${seconds(durationMs)}` : `Worked through ${count} steps`;
   return (
-    <div {...(live ? { 'data-testid': 'live-trace' } : {})} data-trace className="text-[13px] text-ink-muted">
+    <div {...(live ? { 'data-testid': 'live-trace' } : {})} data-trace className="text-sm text-ink-muted">
       <button
         type="button"
         aria-expanded={open}
@@ -133,7 +133,7 @@ export function JobRows({ jobs, onOpenJob }: { jobs: readonly JobView[]; onOpenJ
       {shown.map((job) => {
         const body = (
           <>
-            <span aria-hidden="true" className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-[0.6rem] bg-surface-2 text-[11px] font-bold text-ink-muted">{initials(job.company)}</span>
+            <span aria-hidden="true" className="inline-flex h-7 w-7 flex-none items-center justify-center rounded-[0.6rem] bg-surface-2 text-xs font-medium text-ink-muted">{initials(job.company)}</span>
             <span className="min-w-0 text-left">
               <span className="block truncate text-sm font-semibold text-ink">{job.title}</span>
               <span className="block truncate text-xs text-ink-muted">{job.location === '' ? job.company : `${job.company} · ${job.location}`}</span>
@@ -161,7 +161,7 @@ export function DraftCards({ drafts, onReview }: { drafts: readonly DraftView[];
   return (
     <div data-draft-card className="rounded-2xl bg-surface p-3 shadow-[0_0_0_1px_var(--jh-line),0_1px_2px_color-mix(in_srgb,var(--jh-scrim-ink)_8%,transparent)] sm:p-4">
       <div className="flex items-center justify-between gap-2">
-        <small className="inline-flex items-center gap-1.5 rounded-full bg-sun-soft px-2 py-0.5 text-xs font-bold text-sun-ink">
+        <small className="inline-flex items-center gap-1.5 rounded-full bg-sun-soft px-2 py-0.5 text-xs font-medium text-sun-ink">
           <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-sun-ink" />
           Draft · not sent
         </small>
@@ -178,7 +178,7 @@ export function DraftCards({ drafts, onReview }: { drafts: readonly DraftView[];
         ) : null}
       </div>
       <p className="mt-2.5 text-sm text-ink-muted">
-        {draft.followUp ? 'Follow-up to ' : 'Message to '}<b className="font-bold text-ink">{draft.name}</b>
+        {draft.followUp ? 'Follow-up to ' : 'Message to '}<b className="font-medium text-ink">{draft.name}</b>
       </p>
       <p className="mt-1.5 line-clamp-6 whitespace-pre-wrap rounded-xl bg-surface-2 px-3 py-2.5 text-sm leading-relaxed text-ink">{draft.text}</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -208,7 +208,7 @@ function AssistantMessage({ at, trace, jobs, text, note, drafts, showDrafts, com
       {trace}
       <JobRows jobs={jobs} {...(onOpenJob === undefined ? {} : { onOpenJob })} />
       {text === '' ? null : <ChatMarkdown text={text} compact={compact} />}
-      {note === null ? null : <p className="text-[13px] font-medium text-ink-muted">{note}</p>}
+      {note === null ? null : <p className="text-sm font-medium text-ink-muted">{note}</p>}
       {showDrafts ? <DraftCards drafts={drafts} onReview={onReview} /> : null}
       {live || text === '' ? null : (
         <div className="-ml-1.5 flex items-center gap-1 text-xs text-ink-muted">
@@ -501,18 +501,18 @@ export function RunInfo({ chatId, events, summary, live, maxSteps, maxSpendUsd, 
           className="run-pop"
         >
           <p className="card-sub">{nothing ? 'Run details' : `${live ? 'This run' : 'Last run'}`}</p>
-          {nothing ? <p className="mt-1 text-[13px] text-ink-muted">No run yet. Ask something and its steps, spend and changes show here.</p> : (
+          {nothing ? <p className="mt-1 text-sm text-ink-muted">No run yet. Ask something and its steps, spend and changes show here.</p> : (
             <>
-              <dl className="mt-1.5 text-[13px]">
+              <dl className="mt-1.5 text-sm">
                 {row('Steps', `${count}${maxSteps === null ? '' : ` of ${maxSteps}`}`)}
                 {row(summary?.spendEstimated ? 'Spend (estimate)' : 'Spend', summary === null ? 'After the run' : `${formatUsd(summary.spendUsd)}${maxSpendUsd === null ? '' : ` of ${formatUsd(maxSpendUsd)}`}`)}
                 {row('Tokens', tokens === null ? 'After the run' : formatTokens(tokens))}
                 {row('Tools', String(steps.length))}
               </dl>
               <div className="mt-2 border-t border-line pt-2">
-                <p className="text-[13px] font-semibold text-ink">Changes</p>
-                {runChanges.length === 0 ? <p className="mt-0.5 text-[13px] text-ink-muted">{live ? 'Changes show here when the run ends.' : 'This run changed nothing.'}</p> : (
-                  <ul className="mt-1 space-y-1 text-[13px]">
+                <p className="text-sm font-semibold text-ink">Changes</p>
+                {runChanges.length === 0 ? <p className="mt-0.5 text-sm text-ink-muted">{live ? 'Changes show here when the run ends.' : 'This run changed nothing.'}</p> : (
+                  <ul className="mt-1 space-y-1 text-sm">
                     {runChanges.map((c) => (
                       <li key={c.callId} className={c.outcome === 'ok' ? 'text-ink' : 'text-coral-ink'}>{c.summary ?? (c.outcome === 'refused' ? `${toolLabel(c.tool)}, refused` : toolLabel(c.tool))}</li>
                     ))}
@@ -577,12 +577,12 @@ export const STARTERS: readonly { text: string; icon: typeof Briefcase }[] = [
 export function ChatSuggestions({ onPick, compact = false }: { onPick: (text: string) => void; compact?: boolean }) {
   const starters = compact ? STARTERS.slice(0, 3) : STARTERS;
   return (
-    <div className={cn('chat-col flex h-full flex-col justify-center', compact ? 'chat-col-compact gap-4 py-5' : 'gap-6 py-10')}>
-      <div className={compact ? 'text-center' : ''}>
-        <p className={cn('font-[Space_Grotesk_Variable,DM_Sans_Variable,sans-serif] font-bold tracking-tight text-ink', compact ? 'text-lg' : 'text-2xl sm:text-[1.75rem]')}>What should we look at?</p>
-        <p className={cn('mt-1.5 text-sm text-ink-muted', compact ? 'mx-auto max-w-xs' : 'max-w-md')}>Chat reads your jobs, people and replies, and can write drafts. It never sends: drafts wait for you here.</p>
+    <div className={cn('chat-col flex h-full flex-col justify-center', compact ? 'chat-col-compact gap-4 py-5' : 'gap-7 py-10')}>
+      <div className="text-center">
+        <p className={cn('font-semibold tracking-tight text-ink', compact ? 'text-lg' : 'text-2xl sm:text-[1.75rem]')}>What should we look at?</p>
+        <p className={cn('mt-1.5 text-sm text-ink-muted', 'mx-auto', compact ? 'max-w-xs' : 'max-w-md')}>Chat reads your jobs, people and replies, and can write drafts. It never sends: drafts wait for you here.</p>
       </div>
-      <div className={cn('grid gap-2', compact ? 'grid-cols-1' : 'sm:grid-cols-2')}>
+      <div className={cn('grid gap-2', compact ? 'grid-cols-1' : 'mx-auto w-full max-w-xl sm:grid-cols-2')}>
         {starters.map(({ text, icon: Icon }) => (
           <button key={text} type="button" onClick={() => onPick(text)} className="chat-starter">
             <Icon className="h-4 w-4 flex-none text-accent-foreground" aria-hidden="true" />
@@ -598,7 +598,7 @@ export function ChatErrorNote({ error, onOpenSettings, onDismiss, className }: {
   return (
     <div role="alert" className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-coral-soft px-3 py-2 text-sm text-coral-ink', className)}>
       <span className="min-w-0 flex-1">{error.message}</span>
-      {error.kind === 'settings' ? <button type="button" onClick={onOpenSettings} className="font-bold underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-coral-ink">Go to Settings</button> : null}
+      {error.kind === 'settings' ? <button type="button" onClick={onOpenSettings} className="font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-coral-ink">Go to Settings</button> : null}
       <button type="button" onClick={onDismiss} className="font-semibold underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-coral-ink">Dismiss</button>
     </div>
   );

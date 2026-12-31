@@ -33,7 +33,7 @@ export function PacingBar({ rows, className }: PacingBarProps) {
         return (
           <div key={row.kind} className="pacing">
             <div className="flex items-baseline justify-between gap-2 text-xs">
-              <span className="pacing-label text-[13px] font-semibold text-ink first-letter:uppercase">{row.label}</span>
+              <span className="pacing-label text-sm font-semibold text-ink first-letter:uppercase">{row.label}</span>
               <span className="pacing-count tabular-nums text-muted-foreground">
                 {formatCount(row.today)}/{formatCount(row.dailyCap)} today{weekly}
               </span>

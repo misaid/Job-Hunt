@@ -19,13 +19,13 @@ const buttonVariants = cva(
           "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
-        cta: "bg-primary font-bold text-primary-foreground hover:bg-accent-ink",
-        soft: "bg-surface-2 font-bold text-ink hover:bg-line",
+        cta: "bg-primary font-medium text-primary-foreground hover:bg-accent-ink",
+        soft: "font-medium text-ink shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-surface-2",
       },
       // One control scale (see "One sizing scale" in index.css): 36px for page-bar actions, 32px for actions inside a card.
       size: {
         default: "h-9 px-4 py-2",
-        sm: "h-8 rounded-[0.625rem] px-3 text-[13px]",
+        sm: "h-9 rounded-[0.625rem] px-3 text-sm",
         lg: "h-10 px-6",
         icon: "h-9 w-9",
       },

@@ -1,0 +1,138 @@
+import { useState, type ReactNode } from 'react';
+import { Segmented } from '@/components/Segmented';
+import { Media } from '@/components/Media';
+import { StatusPill } from '@/components/Chip';
+import { formatCount } from '@/lib/format';
+import { statusLabel } from '@/lib/labels';
+import type { CampaignsPayload, PeoplePayload } from '../../shared/api-contract';
+
+export type WorkspaceView = 'outreach' | 'people' | 'campaigns';
+
+export function WorkspaceSwitch({ view, onView }: { view: WorkspaceView; onView: (next: WorkspaceView) => void }) {
+  return <Segmented<WorkspaceView> label="Workspace view" value={view} onChange={onView} options={[['outreach', 'Needs you'], ['people', 'People'], ['campaigns', 'Campaigns']]} />;
+}
+
+const PAGE = 60;
+
+function Panes({ label, tools, list, children }: { label: string; tools: ReactNode; list: ReactNode; children: ReactNode }) {
+  return (
+    <div className="ws">
+      <aside aria-label={label} className="ws-list">
+        <div className="ws-tools">{tools}</div>
+        {list}
+      </aside>
+      <section className="ws-main">{children}</section>
+    </div>
+  );
+}
+
+const SearchBox = ({ label, value, onChange }: { label: string; value: string; onChange: (next: string) => void }) => (
+  <input type="search" aria-label={label} placeholder={label} value={value} onChange={(event) => onChange(event.target.value)} className="ws-search" />
+);
+
+export function PeoplePanes({ payload, selected, onSelect, onTable, focusIds, onClearFocus, detail }: {
+  payload: PeoplePayload;
+  selected: string | null;
+  onSelect: (personId: string) => void;
+  onTable: () => void;
+  focusIds: readonly string[] | null;
+  onClearFocus: () => void;
+  detail: (personId: string) => ReactNode;
+}) {
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [sort, setSort] = useState<'score' | 'name' | 'newest'>('score');
+  const [shown, setShown] = useState(PAGE);
+  const needle = search.trim().toLowerCase();
+  const scoped = focusIds === null ? payload.people : payload.people.filter((person) => focusIds.includes(person.id));
+  const statuses = [...new Set(scoped.flatMap((person) => (person.status === null ? [] : [person.status])))];
+  const rows = scoped
+    .filter((person) => (status === '' || person.status === status) && (needle === '' || [person.name, person.headline, person.company].some((text) => text.toLowerCase().includes(needle))))
+    .sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : sort === 'newest' ? b.discoveredAt.localeCompare(a.discoveredAt) : (b.score ?? -1) - (a.score ?? -1)));
+  const open = selected ?? rows[0]?.id ?? null;
+  return (
+    <Panes
+      label="People"
+      tools={(
+        <>
+          <SearchBox label="Search people" value={search} onChange={setSearch} />
+          <div className="flex items-center gap-2">
+            <select aria-label="Filter by status" value={status} onChange={(event) => setStatus(event.target.value)} className="ws-select">
+              <option value="">Any status</option>
+              {statuses.map((value) => <option key={value} value={value}>{statusLabel(value)}</option>)}
+            </select>
+            <select aria-label="Sort people" value={sort} onChange={(event) => setSort(event.target.value as typeof sort)} className="ws-select">
+              <option value="score">Top score</option>
+              <option value="newest">Newest</option>
+              <option value="name">Name</option>
+            </select>
+            <button type="button" className="ws-link" onClick={onTable}>Table</button>
+          </div>
+          {focusIds === null ? null : <button type="button" className="ws-link justify-start" onClick={onClearFocus}>High scorers only · show everyone</button>}
+        </>
+      )}
+      list={rows.length === 0 ? <p className="ws-empty">No one matches.</p> : (
+        <ul>
+          {rows.slice(0, shown).map((person) => (
+            <li key={person.id}>
+              <button type="button" aria-current={person.id === open ? 'true' : undefined} onClick={() => onSelect(person.id)} className="ws-row">
+                <Media kind="person" mediaKey={person.mediaKey} label={person.name} className="h-9 w-9 shrink-0 text-xs" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2"><b className="min-w-0 flex-1 truncate">{person.name}</b><span className="tabular-nums text-ink-muted">{person.score === null ? '' : formatCount(person.score)}</span></span>
+                  <span className="flex items-center gap-2"><small className="min-w-0 flex-1 truncate">{person.company || person.headline}</small>{person.status === null ? null : <StatusPill status={person.status} />}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+          {rows.length > shown ? <li><button type="button" className="ws-link w-full" onClick={() => setShown(shown + PAGE)}>Show more ({formatCount(rows.length - shown)})</button></li> : null}
+        </ul>
+      )}
+    >
+      {open === null ? <p className="ws-empty">Pick a person to see the conversation.</p> : detail(open)}
+    </Panes>
+  );
+}
+
+export function CampaignPanes({ payload, selected, onSelect, onTable, detail }: {
+  payload: CampaignsPayload;
+  selected: string | null;
+  onSelect: (campaignId: string) => void;
+  onTable: () => void;
+  detail: (campaignId: string) => ReactNode;
+}) {
+  const [search, setSearch] = useState('');
+  const needle = search.trim().toLowerCase();
+  const rows = payload.campaigns
+    .filter((campaign) => campaign.archivedAt === null && (needle === '' || [campaign.company, campaign.roleTitle].some((text) => text.toLowerCase().includes(needle))))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const open = selected ?? rows[0]?.campaignId ?? null;
+  return (
+    <Panes
+      label="Campaigns"
+      tools={(
+        <>
+          <SearchBox label="Search campaigns" value={search} onChange={setSearch} />
+          <button type="button" className="ws-link justify-start" onClick={onTable}>Manage all, archived and export</button>
+        </>
+      )}
+      list={rows.length === 0 ? <p className="ws-empty">{payload.campaigns.length === 0 ? 'No campaigns yet.' : 'No campaigns match.'}</p> : (
+        <ul>
+          {rows.map((campaign) => (
+            <li key={campaign.campaignId}>
+              <button type="button" aria-current={campaign.campaignId === open ? 'true' : undefined} onClick={() => onSelect(campaign.campaignId)} className="ws-row">
+                <Media kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="h-9 w-9 shrink-0 rounded-lg text-xs ring-1 ring-line" />
+                <span className="min-w-0 flex-1">
+                  <b className="block truncate">{campaign.company}</b>
+                  <small className="block truncate">{campaign.roleTitle}</small>
+                  <small className="block truncate">{campaign.replied > 0 ? `${formatCount(campaign.replied)} replied` : campaign.accepted > 0 ? `${formatCount(campaign.accepted)} accepted, say hi` : campaign.contacted > 0 ? `${formatCount(campaign.contacted)} waiting` : 'Ready to contact'}</small>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    >
+      {open === null ? <p className="ws-empty">Pick a campaign.</p> : detail(open)}
+    </Panes>
+  );
+}

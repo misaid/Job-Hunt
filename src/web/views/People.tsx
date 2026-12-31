@@ -7,7 +7,6 @@ import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
 import { SortHeader, type SortDirection } from '@/components/SortableHeader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { fitTone } from '@/lib/board';
 import { useIsPhone } from '@/lib/media';
 import { ringColorFor } from '@/lib/status-tone';
 import { formatCount, formatDate, phoneMeta } from '@/lib/format';
@@ -28,9 +27,8 @@ export interface PeopleProps {
 const PAGE_SIZE = 60;
 
 const PAGE_GROUP = 'inline-flex items-center gap-0.5 rounded-xl bg-surface-2 p-0.5 shadow-[inset_0_0_0_1px_var(--jh-line)]';
-const PAGE_BTN = 'h-7 rounded-lg px-2.5 font-bold text-ink hover:bg-surface disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-11 pointer-coarse:px-4';
+const PAGE_BTN = 'h-7 rounded-lg px-2.5 font-medium text-ink hover:bg-surface disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-11 pointer-coarse:px-4';
 
-const SCORE_BAR = { mint: 'bg-mint', sun: 'bg-sun', coral: 'bg-coral', mute: 'bg-line' } as const;
 
 export function pageItems(current: number, count: number): (number | 'gap')[] {
   const wanted = new Set([0, count - 1, current - 1, current, current + 1]);
@@ -146,7 +144,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
       <FilterBar
         search={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Search name, headline, or company…"
+        searchPlaceholder="Search people…"
         groups={groups}
         matched={filtered.length}
         total={scoped.length}
@@ -187,34 +185,33 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
         <FilterEmptyState message="No one matches these filters." onClear={clearAll} />
       ) : (
         // The wrapper does not scroll: a scroll container would pin the sticky header to the table instead of the page.
-        <Table className="sticky-head table-fixed text-xs" wrapperClassName="overflow-visible">
+        <Table className="sticky-head table-fixed text-sm" wrapperClassName="overflow-visible">
           <TableHeader>
             <TableRow>
               <SortHeader
                 label="Name"
                 active={sort?.key === 'name'}
                 direction={sort?.key === 'name' ? sort.dir : 'asc'}
-                className="md:w-[22%]"
+                className="md:w-[40%]"
                 onClick={() => toggleSort('name')}
               />
-              <TableHead className="hidden h-8 w-[20%] px-2 text-xs md:table-cell">headline</TableHead>
+              <TableHead className="hidden h-8 px-2 text-xs">headline</TableHead>
               <TableHead className="hidden h-8 w-[16%] px-2 text-xs md:table-cell">company</TableHead>
-              <TableHead className="hidden h-8 w-[6%] px-2 text-xs lg:table-cell">degree</TableHead>
-              <TableHead className="hidden h-8 w-[9%] px-2 text-xs lg:table-cell">relationship</TableHead>
+              <TableHead className="hidden h-8 w-[15%] px-2 text-xs lg:table-cell">relationship</TableHead>
               <SortHeader
                 label="discovered"
                 active={sort?.key === 'discovered'}
                 direction={sort?.key === 'discovered' ? sort.dir : 'asc'}
-                className="hidden w-[9%] lg:table-cell"
+                className="hidden"
                 onClick={() => toggleSort('discovered')}
               />
-              <TableHead className="h-8 w-28 px-2 text-xs max-md:hidden md:w-[12%]">status</TableHead>
+              <TableHead className="h-8 w-28 pl-6 pr-2 text-xs max-md:hidden md:w-[13%]">status</TableHead>
               <SortHeader
                 label="score"
                 align="right"
                 active={sort?.key === 'score'}
                 direction={sort?.key === 'score' ? sort.dir : 'desc'}
-                className="w-14 md:w-[6%]"
+                className="w-20 md:w-[8%]"
                 onClick={() => toggleSort('score')}
               />
               <TableHead className={phone ? 'hidden' : 'h-8 w-16 px-1 text-xs md:w-[4%]'} />
@@ -230,36 +227,38 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 className={`group/row hover:bg-accent/50 focus-within:bg-accent/50 ${onOpen ? 'cursor-pointer' : ''}`}
                 onClick={onOpen ? () => onOpen(person.id) : undefined}
               >
-                <TableCell className="max-w-0 px-2 py-1.5">
+                <TableCell className="max-w-0 px-2 py-2.5">
                   {onOpen === undefined ? (
                     <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} ring={ringColorFor(person.status)} />
                   ) : (
                     <button
                       type="button"
                       onClick={(event) => { event.stopPropagation(); onOpen(person.id); }}
-                      className="flex w-full min-w-0 max-w-full items-center gap-2 rounded-lg text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas pointer-coarse:min-h-11"
+                      className="flex w-full min-w-0 max-w-full items-center gap-2 rounded-lg text-left font-medium md:[&_[data-media]]:translate-y-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas pointer-coarse:min-h-11"
                     >
                       <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} ring={ringColorFor(person.status)} />
                     </button>
                   )}
                   {phone ? (
                     person.status === null && phoneMeta(person.headline, phoneCompany) === '' ? null : (
-                      <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted">
-                        {person.status === null ? null : <StatusPill status={person.status} className="shrink-0" />}
-                        <span className="min-w-0 truncate">{phoneMeta(person.headline, phoneCompany)}</span>
+                      <span className="mt-0.5 flex min-w-0 flex-col items-start gap-1 pl-11 text-xs text-ink-muted">
+                        <span className="max-w-full truncate">{phoneMeta(person.headline, phoneCompany)}</span>
+                        {person.status === null ? null : <StatusPill status={person.status} />}
                       </span>
                     )
-                  ) : person.status === null && phoneCompany === '' ? null : (
+                  ) : null}
+                  {phone ? null : <span className="-mt-2.5 block truncate pl-11 text-xs text-ink-muted max-md:hidden">{person.headline}</span>}
+                  {phone || (person.status === null && phoneCompany === '') ? null : (
                     <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted md:hidden">
                       {person.status === null ? null : <StatusPill status={person.status} className="shrink-0" />}
                       {phoneCompany === '' ? null : <span className="truncate min-w-0">{phoneCompany}</span>}
                     </span>
                   )}
                 </TableCell>
-                <TableCell className="hidden px-2 py-1.5 md:table-cell">
+                <TableCell className="hidden px-2 py-2.5">
                   <span className="block truncate text-ink-muted" title={person.headline}>{person.headline}</span>
                 </TableCell>
-                <TableCell className="hidden max-w-0 px-2 py-1.5 md:table-cell">
+                <TableCell className="hidden max-w-0 px-2 py-2.5 md:table-cell">
                   {person.campaignId !== null && onOpenCampaign !== undefined ? (
                     <button
                       type="button"
@@ -273,24 +272,19 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     <span className="block truncate">{person.company}</span>
                   )}
                   {person.campaignRole === null ? null : (
-                    <span className="block truncate text-[11px] text-muted-foreground">{person.campaignRole}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{person.campaignRole}</span>
                   )}
                 </TableCell>
-                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.degree === null ? null : String(person.degree)}</TableCell>
-                <TableCell className="hidden px-2 py-1.5 lg:table-cell">{person.relationship === 'none' ? null : statusLabel(person.relationship)}</TableCell>
-                <TableCell className="hidden whitespace-nowrap px-2 py-1.5 text-muted-foreground lg:table-cell">{formatDate(person.discoveredAt)}</TableCell>
-                <TableCell className="px-2 py-1.5 max-md:hidden">
+                <TableCell className="hidden px-2 py-2.5 lg:table-cell">
+                  {[person.degree === null ? null : `${person.degree}${person.degree === 1 ? 'st' : person.degree === 2 ? 'nd' : 'rd'}`, person.relationship === 'none' ? null : statusLabel(person.relationship)].filter(Boolean).join(' · ')}
+                </TableCell>
+                <TableCell className="hidden whitespace-nowrap px-2 py-2.5 text-muted-foreground">{formatDate(person.discoveredAt).replace(/, \d{4}$/, '')}</TableCell>
+                <TableCell className="py-2.5 pl-6 pr-2 max-md:hidden">
                   {person.status === null ? null : <StatusPill status={person.status} />}
                 </TableCell>
-                <TableCell className="px-2 py-1.5 font-medium tabular-nums">
+                <TableCell className="px-2 py-2.5 font-medium tabular-nums">
                   {person.score === null ? null : (
-                    // The number and its bar share one 40px column, so the digits end where the bar ends.
-                    <span className="ml-auto flex w-10 flex-col gap-1">
-                      <span className="block text-right text-[13px] font-semibold leading-4 text-ink">{formatCount(person.score)}</span>
-                      <span aria-hidden="true" className="block h-1.5 w-full overflow-hidden rounded-full bg-line">
-                        <span className={`block h-full rounded-full ${SCORE_BAR[fitTone(person.score)]}`} style={{ width: `${Math.min(100, Math.max(0, person.score))}%` }} />
-                      </span>
-                    </span>
+                    <span className="block text-right text-sm font-medium text-ink">{formatCount(person.score)}</span>
                   )}
                 </TableCell>
                 <TableCell className={phone ? 'hidden' : 'px-1 py-1.5'}>
@@ -330,7 +324,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                   type="button"
                   aria-label={`Page ${item + 1}`}
                   aria-current={item === current ? 'page' : undefined}
-                  className={`h-7 min-w-7 rounded-lg px-2 font-bold tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-primary text-primary-foreground' : 'text-ink hover:bg-surface'}`}
+                  className={`h-7 min-w-7 rounded-lg px-2 font-medium tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-primary text-primary-foreground' : 'text-ink hover:bg-surface'}`}
                   onClick={() => goToPage(item)}
                 >
                   {item + 1}

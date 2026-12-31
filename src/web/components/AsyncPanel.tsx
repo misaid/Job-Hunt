@@ -16,7 +16,7 @@ const box = 'rounded-2xl p-6 text-center text-sm';
 
 function RetryButton({ onRetry }: { onRetry: () => void }) {
   return (
-    <button type="button" className="rounded-xl bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground" onClick={onRetry}>
+    <button type="button" className="rounded-xl bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground" onClick={onRetry}>
       Try again
     </button>
   );

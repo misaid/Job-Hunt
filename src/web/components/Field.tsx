@@ -24,13 +24,13 @@ export function Field({ label, hint, unit, className, children }: FieldProps): R
     className: cn(FIELD_INPUT, unit === undefined ? '' : 'pr-[4.5rem]', children.props.className),
   });
   return (
-    <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
-      <label htmlFor={id} className="text-[13px] font-semibold text-ink">{label}</label>
-      <div className="relative">
+    <div className={cn('field flex min-w-0 flex-col gap-1.5', className)}>
+      <label htmlFor={id} className="text-sm font-semibold text-ink">{label}</label>
+      <div className="field-control relative">
         {input}
         {unit === undefined ? null : <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-ink-muted">{unit}</span>}
       </div>
-      {hint === undefined ? null : <p id={hintId} className="text-xs leading-snug text-ink-muted">{hint}</p>}
+      {hint === undefined ? null : <p id={hintId} className="field-hint text-xs leading-snug text-ink-muted">{hint}</p>}
     </div>
   );
 }

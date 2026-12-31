@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
-import { ChevronDown, Columns3, List, Plus, Search, X } from 'lucide-react';
+import { ChevronDown, Columns3, List, ListFilter, Plus, X } from 'lucide-react';
 import { BottomSheet } from '@/components/BottomSheet';
 import { JobCard } from '@/components/JobCard';
 import { Segmented } from '@/components/Segmented';
@@ -30,7 +30,7 @@ function ViewSwitch({ value, onChange }: { value: 'board' | 'list'; onChange: (n
   ] as const;
   return (
     <LayoutGroup id="board-view-switch">
-      <div role="group" aria-label="View" className="inline-flex max-w-full rounded-xl bg-surface-2 p-0.5 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--jh-ink-muted)_22%,var(--jh-line))] dark:shadow-none">
+      <div role="group" aria-label="View" className="inline-flex max-w-full rounded-xl bg-surface-2 p-0.5">
         {options.map(({ id, label, Icon }) => (
           <button
             key={id}
@@ -38,7 +38,7 @@ function ViewSwitch({ value, onChange }: { value: 'board' | 'list'; onChange: (n
             data-view={id}
             aria-pressed={value === id}
             onClick={() => onChange(id)}
-            className={`relative inline-flex h-8 items-center gap-1 rounded-[10px] px-2.5 text-[13px] font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:px-3.5 ${value === id ? 'text-ink' : 'text-ink hover:bg-surface/60'}`}
+            className={`relative inline-flex h-8 items-center gap-1 rounded-[10px] px-2.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:px-3.5 ${value === id ? 'text-ink' : 'text-ink hover:bg-surface/60'}`}
           >
             {value === id ? (
               <motion.span
@@ -173,7 +173,7 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
         <div className="surface-card page-bar">
           <ViewSwitch value={mode} onChange={setMode} />
           <div data-board-open={openCount} role="status" aria-live="polite" aria-label={`${openCount} ${openLabel}`} className="flex items-baseline gap-1.5 whitespace-nowrap">
-            <b className="text-base font-bold tabular-nums leading-none text-ink sm:text-lg">{openCount}</b>
+            <b className="text-base font-medium tabular-nums leading-none text-ink sm:text-lg">{openCount}</b>
             <span aria-hidden="true" className="text-xs font-medium text-ink-muted">
               <span className="sm:hidden">open</span>
               <span className="hidden sm:inline">{openLabel}</span>
@@ -186,7 +186,7 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
               placeholder="Search title or company"
               value={boardQuery}
               onChange={(event) => setBoardQuery(event.target.value)}
-              className="order-last h-11 w-full rounded-xl bg-surface-2 px-3 text-sm outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring sm:order-none sm:h-9 sm:w-auto sm:max-w-64 pointer-coarse:sm:h-11"
+              className="order-last h-11 w-full rounded-[0.625rem] bg-surface shadow-[inset_0_0_0_1px_var(--jh-line)] px-3 text-sm outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring sm:order-none sm:h-9 sm:w-auto sm:max-w-64 pointer-coarse:sm:h-11"
             />
           ) : null}
           <AddApplication onAdd={add} />
@@ -245,23 +245,23 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
         </div>
       )}
       <LayoutGroup>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:[grid-template-columns:var(--columns)]" style={{ '--columns': `repeat(${STAGES.length}, minmax(0, 1fr))` } as CSSProperties}>
           {STAGES.map((stage) => {
             const column = groups[stage.id];
             return (
               <section
                 key={stage.id}
                 data-stage={stage.id}
-                className={`stage-pane min-h-40 rounded-2xl p-2.5 transition-colors duration-200 max-md:min-h-0 max-md:bg-transparent! max-md:p-0! ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-accent ring-1 ring-inset ring-ring/40' : 'bg-surface-2'}`}
+                className={`stage-pane min-h-40 rounded-xl transition-colors duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-surface-2 ring-1 ring-ring/40' : ''}`}
               >
-                <h2 tabIndex={-1} data-stage-heading={stage.id} className="mb-2 flex items-center gap-2 whitespace-nowrap px-1 text-sm font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:sr-only md:sticky md:top-[var(--jh-sticky-top)] md:z-10 md:-mx-2.5 md:-mt-2.5 md:mb-2.5 md:rounded-t-2xl md:bg-inherit md:px-[22px] md:pb-2.5 md:pt-3 md:after:absolute md:after:inset-x-2.5 md:after:bottom-0 md:after:h-px md:after:bg-line">{stage.name}<span className="text-xs font-semibold tabular-nums text-ink-muted">{column.length}</span></h2>
+                <h2 tabIndex={-1} data-stage-heading={stage.id} className="mb-2.5 flex items-center gap-2 whitespace-nowrap border-b border-line px-0.5 pb-2 text-sm font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:sr-only md:sticky md:top-0 md:z-10 md:bg-canvas">{stage.name}<span className="text-xs font-normal tabular-nums text-ink-muted">{column.length}</span></h2>
                 <AnimatePresence mode="popLayout" initial={false}>
                   {column.map((job) => (
                     <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} now={clock} />
                   ))}
                 </AnimatePresence>
                 {column.length === 0 ? (
-                  <p className={`rounded-xl border-2 border-dashed px-3 py-6 text-center text-sm max-md:py-8 transition-colors duration-200 ${over === stage.id ? 'border-primary/60 text-accent-foreground' : 'border-ink-muted/30 text-ink-muted'}`}>
+                  <p className={`px-3 py-5 text-center text-sm max-md:py-8 ${over === stage.id ? 'text-ink' : 'text-ink-muted'}`}>
                     {over === stage.id ? 'Drop here' : 'Nothing here'}
                   </p>
                 ) : null}
@@ -270,9 +270,9 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           })}
         </div>
       </LayoutGroup>
-      <section aria-label="Rejected" className="surface-card rounded-2xl bg-surface px-4 py-2">
+      <section aria-label="Rejected" className="border-t border-line px-0.5">
         <button type="button" aria-expanded={showRejected} className="flex min-h-11 w-full items-center gap-2 text-left" onClick={() => setShowRejected(!showRejected)}>
-          <b className="text-sm text-ink">Rejected</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold tabular-nums text-ink-muted">{rejected.length}</span>
+          <b className="text-sm text-ink">Rejected</b><span className="rounded-full bg-surface-2 px-2 text-xs font-medium tabular-nums text-ink-muted">{rejected.length}</span>
           <span className="flex-1" />
           <span className="text-xs text-ink-muted">{showRejected ? 'Hide' : 'Show'}</span>
         </button>
@@ -286,7 +286,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
                   {rejected.map((job) => (
                     <li key={job.id} className="flex items-center gap-3 py-2">
                       <span className="min-w-0 flex-1 text-sm"><b>{job.title}</b> <small className="text-ink-muted">{job.company} · rejected {rejectionDate(job.stageAt)} · was {stageLabel(job.previousStatus ?? 'applied')}</small></span>
-                      <button type="button" aria-label={`Restore ${job.title} to ${stageLabel(job.previousStatus ?? 'applied')}`} className="inline-flex min-h-6 items-center rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold pointer-coarse:min-h-11 pointer-coarse:px-4" onClick={() => onRestore(job.id)}>Restore</button>
+                      <button type="button" aria-label={`Restore ${job.title} to ${stageLabel(job.previousStatus ?? 'applied')}`} className="inline-flex min-h-6 items-center rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-medium pointer-coarse:min-h-11 pointer-coarse:px-4" onClick={() => onRestore(job.id)}>Restore</button>
                     </li>
                   ))}
                 </ul>
@@ -295,9 +295,9 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           ) : null}
         </AnimatePresence>
       </section>
-      <section className="surface-card rounded-2xl bg-surface px-4 py-2">
+      <section className="border-t border-line px-0.5 !mt-0">
         <button type="button" aria-expanded={showCleared} className="flex min-h-11 w-full items-center gap-2 text-left" onClick={() => setShowCleared(!showCleared)}>
-          <b className="text-sm text-ink">Archive</b><span className="rounded-full bg-surface-2 px-2 text-xs font-bold tabular-nums text-ink-muted">{cleared.length}</span>
+          <b className="text-sm text-ink">Archive</b><span className="rounded-full bg-surface-2 px-2 text-xs font-medium tabular-nums text-ink-muted">{cleared.length}</span>
           <span className="flex-1" />
           <span className="text-xs text-ink-muted">{showCleared ? 'Hide' : 'Show'}</span>
         </button>
@@ -311,7 +311,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
                   {cleared.map((job) => (
                     <li key={job.id} className="flex items-center gap-3 py-2">
                       <span className="min-w-0 flex-1 text-sm"><b>{job.title}</b> <small className="text-ink-muted">{job.company} · was {stageLabel(job.previousStatus ?? 'applied')}</small></span>
-                      <button type="button" className="rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-bold pointer-coarse:min-h-11 pointer-coarse:px-4" onClick={() => onRestore(job.id)}>Restore</button>
+                      <button type="button" className="rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-medium pointer-coarse:min-h-11 pointer-coarse:px-4" onClick={() => onRestore(job.id)}>Restore</button>
                     </li>
                   ))}
                 </ul>
@@ -358,7 +358,7 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
           placeholder="Search title or company"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="h-9 min-w-52 rounded-xl bg-surface-2 px-3 text-sm outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring max-sm:w-full pointer-coarse:h-11"
+          className="h-9 min-w-52 rounded-[0.625rem] bg-surface shadow-[inset_0_0_0_1px_var(--jh-line)] px-3 text-sm outline-none placeholder:text-ink-muted focus-visible:ring-2 focus-visible:ring-ring max-sm:w-full pointer-coarse:h-11"
         />
         <Segmented<ListFilter> label="Stage filter" scroll value={filter} onChange={setFilter} options={[['all', 'Open'], ['campaign_started', 'Campaign started'], ['applied', 'Applied'], ['phone_screen', 'Phone'], ['onsite', 'Onsite'], ['offer', 'Offer'], ['skipped', 'Archived'], ['rejected', 'Rejected']]} />
         <span className="flex-1" />
@@ -382,9 +382,9 @@ export function JobsList({ jobs, onOpenJob, onStage, initialFilter = 'all' }: { 
           <tbody className="block divide-y divide-line sm:table-row-group">
             {rows.map((job) => (
               <tr key={job.id} className="block py-2 sm:table-row sm:py-0">
-                <td className="block p-1 sm:table-cell sm:p-2"><button type="button" className="py-1 text-left font-bold text-ink hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" onClick={() => onOpenJob(job.id)}>{job.title}</button> <small className="text-ink-muted">{job.company}</small></td>
+                <td className="block p-1 sm:table-cell sm:p-2"><button type="button" className="py-1 text-left font-medium text-ink hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center" onClick={() => onOpenJob(job.id)}>{job.title}</button> <small className="text-ink-muted">{job.company}</small></td>
                 <td className="block p-1 sm:table-cell sm:p-2"><small>{job.location}</small></td>
-                <td className="block p-1 sm:table-cell sm:p-2">{job.fit === null ? <span className="text-ink-muted">n/a</span> : <span className={`whitespace-nowrap font-bold ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}</td>
+                <td className="block p-1 sm:table-cell sm:p-2">{job.fit === null ? <span className="text-ink-muted">n/a</span> : <span className={`whitespace-nowrap font-medium ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}</td>
                 <td className="block p-1 sm:table-cell sm:p-2"><OutreachCounts job={job} /></td>
                 <td className="block p-1 sm:table-cell sm:p-2">
                   <select aria-label={`Stage for ${job.title}`} value={job.status} onChange={(event) => onStage(job.id, event.target.value)} className="rounded-lg bg-surface-2 px-2 py-1 pointer-coarse:min-h-11">
@@ -422,7 +422,7 @@ function AddApplication({ onAdd }: { onAdd: (title: string, company: string) => 
   const [title, setTitle] = useState('');
   const [company, setCompany] = useState('');
   if (!open) {
-    return <button type="button" className="rounded-xl bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground pointer-coarse:min-h-11 pointer-coarse:px-4" onClick={() => setOpen(true)}>+ Add application</button>;
+    return <button type="button" className="rounded-xl bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground pointer-coarse:min-h-11 pointer-coarse:px-4" onClick={() => setOpen(true)}>+ Add application</button>;
   }
   const submit = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault();
@@ -438,8 +438,8 @@ function AddApplication({ onAdd }: { onAdd: (title: string, company: string) => 
     <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => { void submit(event); }}>
       <input className={field} aria-label="Job title" placeholder="Job title" value={title} onChange={(event) => setTitle(event.target.value)} />
       <input className={field} aria-label="Company" placeholder="Company" value={company} onChange={(event) => setCompany(event.target.value)} />
-      <button type="submit" className="rounded-xl bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground pointer-coarse:min-h-11 pointer-coarse:px-5">Add</button>
-      <button type="button" className="rounded-xl bg-surface-2 px-3 py-1.5 text-sm font-bold pointer-coarse:min-h-11 pointer-coarse:px-5" onClick={() => setOpen(false)}>Cancel</button>
+      <button type="submit" className="rounded-xl bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground pointer-coarse:min-h-11 pointer-coarse:px-5">Add</button>
+      <button type="button" className="rounded-xl bg-surface-2 px-3 py-1.5 text-sm font-medium pointer-coarse:min-h-11 pointer-coarse:px-5" onClick={() => setOpen(false)}>Cancel</button>
     </form>
   );
 }
@@ -459,13 +459,13 @@ function PhoneBoardBar({ mode, onMode, openCount, openLabel, query, onQuery, onA
       <div className="flex items-center gap-2">
         <ViewSwitch value={mode} onChange={onMode} />
         <div data-board-open={openCount} role="status" aria-live="polite" aria-label={`${openCount} ${openLabel}`} className="flex items-baseline gap-1.5 whitespace-nowrap">
-          <b className="text-base font-bold tabular-nums leading-none text-ink">{openCount}</b>
+          <b className="text-base font-medium tabular-nums leading-none text-ink">{openCount}</b>
           <span aria-hidden="true" className="text-xs font-medium text-ink-muted">open</span>
         </div>
         <span className="flex-1" />
         {mode === 'board' ? (
           <button type="button" aria-label={open ? 'Close search' : 'Search jobs'} aria-expanded={open} className={icon} onClick={() => { if (open) { onQuery(''); setSearching(false); } else setSearching(true); }}>
-            {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Search className="h-5 w-5" aria-hidden="true" />}
+            {open ? <X className="h-5 w-5" aria-hidden="true" /> : <ListFilter className="h-5 w-5" aria-hidden="true" />}
           </button>
         ) : null}
         <button type="button" aria-label="Add application" aria-haspopup="dialog" className={`${icon} bg-primary text-primary-foreground active:bg-accent-ink`} onClick={() => setAdding(true)}>
@@ -503,8 +503,8 @@ function AddSheet({ open, onClose, onAdd }: { open: boolean; onClose: () => void
         <input className={field} aria-label="Job title" placeholder="Job title" autoComplete="off" value={title} onChange={(event) => setTitle(event.target.value)} />
         <input className={field} aria-label="Company" placeholder="Company" autoComplete="off" value={company} onChange={(event) => setCompany(event.target.value)} />
         <div className="flex items-center gap-2 pt-1">
-          <button type="button" onClick={onClose} className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-surface-2 text-sm font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring">Cancel</button>
-          <button type="submit" disabled={title.trim() === '' || company.trim() === ''} className="inline-flex h-11 flex-[2] items-center justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">Add to Applied</button>
+          <button type="button" onClick={onClose} className="inline-flex h-11 flex-1 items-center justify-center rounded-xl bg-surface-2 text-sm font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring">Cancel</button>
+          <button type="submit" disabled={title.trim() === '' || company.trim() === ''} className="inline-flex h-11 flex-[2] items-center justify-center rounded-xl bg-primary text-sm font-medium text-primary-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">Add to Applied</button>
         </div>
       </form>
     </BottomSheet>
@@ -527,10 +527,10 @@ function StageTabs({ value, onChange, stages }: { value: BoardStage; onChange: (
           type="button"
           aria-pressed={value === stage.id}
           onClick={() => onChange(stage.id)}
-          className={`inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-bold outline-none focus-visible:ring-2 focus-visible:ring-ring ${value === stage.id ? 'border-transparent bg-primary text-primary-foreground' : 'border-line bg-surface text-ink'} ${stage.count === 0 && value !== stage.id ? 'opacity-60' : ''}`}
+          className={`inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring ${value === stage.id ? 'border-transparent bg-primary text-primary-foreground' : 'border-line bg-surface text-ink'} ${stage.count === 0 && value !== stage.id ? 'opacity-60' : ''}`}
         >
           {stage.name}
-          <span className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-bold leading-5 tabular-nums ${value === stage.id ? 'bg-current/15' : 'bg-surface-2 text-ink-muted'}`}>{stage.count}</span>
+          <span className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-xs font-medium leading-5 tabular-nums ${value === stage.id ? 'bg-current/15' : 'bg-surface-2 text-ink-muted'}`}>{stage.count}</span>
         </button>
       ))}
     </div>
@@ -557,7 +557,7 @@ function PhoneListBar({ query, onQuery, filter, onFilter, sort, onSort, count }:
         <span aria-hidden="true" className="tabular-nums">{count}</span>
         <label className="inline-flex items-center gap-1.5">
           Sort
-          <select aria-label="Sort" value={sort} onChange={(event) => onSort(event.target.value as ListSort)} className="h-11 rounded-lg bg-transparent pr-1 text-xs font-bold text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <select aria-label="Sort" value={sort} onChange={(event) => onSort(event.target.value as ListSort)} className="h-11 rounded-lg bg-transparent pr-1 text-xs font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <option value="time">Newest</option>
             <option value="alpha">A–Z</option>
             <option value="fit">Fit</option>
@@ -572,14 +572,14 @@ function PhoneJobRow({ job, onOpenJob, onStage }: { job: JobPayload; onOpenJob: 
   return (
     <li className="flex items-start gap-3 px-4 py-3">
       <button type="button" onClick={() => onOpenJob(job.id)} className="min-h-11 min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        <b className="line-clamp-2 break-words text-[15px] font-extrabold leading-5 text-ink">{job.title}</b>
+        <b className="line-clamp-2 break-words text-[15px] font-semibold leading-5 text-ink">{job.title}</b>
         <small className="mt-0.5 block truncate text-xs text-ink-muted">{job.company}{job.location === '' ? '' : ` · ${job.location}`}</small>
         <OutreachCounts job={job} compact className="mt-0.5 block text-xs" />
       </button>
       <div className="flex shrink-0 flex-col items-end gap-1">
-        {job.fit === null ? null : <span className={`text-xs font-bold tabular-nums ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}
+        {job.fit === null ? null : <span className={`text-xs font-medium tabular-nums ${FIT_TEXT[fitTone(job.fit)]}`}>Fit {job.fit}%</span>}
         {/* A chip you can read at 13px; the real <select> lies over it, invisible, so the native picker still opens (and its 16px text never shows or zooms the page). */}
-        <label className="relative inline-flex h-11 items-center gap-1 rounded-lg bg-surface-2 pl-3 pr-2 text-[13px] font-semibold text-ink focus-within:ring-2 focus-within:ring-ring">
+        <label className="relative inline-flex h-11 items-center gap-1 rounded-lg bg-surface-2 pl-3 pr-2 text-sm font-semibold text-ink focus-within:ring-2 focus-within:ring-ring">
           <span className="max-w-[8rem] truncate">{STAGES.find((stage) => stage.id === job.status)?.name ?? (job.status === 'rejected' ? 'Rejected' : 'Archived')}</span>
           <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
           <select aria-label={`Stage for ${job.title}`} value={job.status} onChange={(event) => onStage(job.id, event.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0">

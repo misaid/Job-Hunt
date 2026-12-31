@@ -47,14 +47,14 @@ export function TaskRow({ state, title, meta, step, done, total, counterLabel, c
     >
       <Glyph state={state} />
       <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-bold text-ink">
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-ink">
           <span>{title}</span>
           <span className="sr-only">{STATE_LABELS[state]}</span>
           {meta === undefined ? null : <span className="text-xs font-medium text-ink-muted">{meta}</span>}
         </p>
         <p className="mt-0.5 text-xs leading-snug text-ink-muted [overflow-wrap:anywhere]">{step}</p>
       </div>
-      <span data-task-count title={counterLabel} className={cn('shrink-0 text-sm font-bold tabular-nums', counted !== null && counted.done === 0 ? 'text-ink-muted' : 'text-ink')}>
+      <span data-task-count title={counterLabel} className={cn('shrink-0 text-sm font-medium tabular-nums', counted !== null && counted.done === 0 ? 'text-ink-muted' : 'text-ink')}>
         {counted === null ? <span className="font-medium text-ink-muted">n/a</span> : <><NumberTicker value={counted.done} format={count} />/{counted.total}</>}
         {counterLabel === undefined || counted === null ? null : <span className="sr-only">, {counterLabel}</span>}
       </span>

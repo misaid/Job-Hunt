@@ -42,7 +42,7 @@ export function FilterEmptyState({ message, onClear, className }: { message: str
         type="button"
         data-filter-empty-clear
         onClick={onClear}
-        className="inline-flex h-8 items-center rounded-xl bg-surface-2 px-3.5 text-xs font-bold text-ink shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-accent hover:text-accent-foreground pointer-coarse:h-11 pointer-coarse:px-5"
+        className="inline-flex h-8 items-center rounded-xl bg-surface-2 px-3.5 text-xs font-medium text-ink shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-accent hover:text-accent-foreground pointer-coarse:h-11 pointer-coarse:px-5"
       >
         Clear filters
       </button>

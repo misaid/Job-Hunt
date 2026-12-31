@@ -17,7 +17,7 @@ const purposeOf = (prompt: PromptInfo): string => {
 };
 
 /** Disabled reads as a flat, outlined button with muted text, not as a faded one: a faded accent is about 2:1 in dark and looks missing. */
-const SAVE_BUTTON = 'inline-flex h-9 items-center rounded-xl border border-transparent bg-primary px-4 text-sm font-bold text-primary-foreground hover:bg-accent-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2';
+const SAVE_BUTTON = 'inline-flex h-9 items-center rounded-xl border border-transparent bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-accent-ink disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-2 disabled:text-ink-muted disabled:hover:bg-surface-2';
 
 type Status = { id: string; kind: 'ok' | 'error'; text: string } | null;
 
@@ -93,8 +93,8 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
 
   return (
     <div className="surface-card card-pad rounded-2xl bg-surface">
-      <div className="grid gap-6 md:grid-cols-[17rem_minmax(0,1fr)]">
-        <nav aria-label="Prompts" className="flex flex-col gap-1.5">
+      <div className="space-y-4">
+        <nav aria-label="Prompts" className="flex flex-wrap gap-1">
           {prompts.map((prompt) => (
             <button
               key={prompt.id}
@@ -102,33 +102,36 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
               aria-current={prompt.id === current.id ? 'true' : undefined}
               onClick={() => { setSelected(prompt.id); setStatus(null); }}
               className={cn(
-                'rounded-xl border px-3 py-2.5 text-left',
-                prompt.id === current.id ? 'border-accent-ink bg-accent' : 'border-line bg-surface hover:bg-surface-2',
+                'whitespace-nowrap rounded-full px-2.5 py-1.5 text-left pointer-coarse:min-h-11',
+                prompt.id === current.id ? 'bg-surface-2' : 'shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-surface-2',
               )}
             >
               <span className="flex items-center justify-between gap-2">
-                <b className="text-sm text-ink">{prompt.title}</b>
-                {prompt.customized ? <span className="rounded-full bg-sun-soft px-2 py-0.5 text-[11px] font-bold text-sun-ink">Customized</span> : null}
+                <b className="text-sm font-medium text-ink">{prompt.title}</b>
+                {prompt.customized ? <span className="rounded-full bg-sun-soft px-2 py-0.5 text-xs font-medium text-sun-ink">Customized</span> : null}
               </span>
-              {purposeOf(prompt) === '' ? null : <span className="mt-0.5 line-clamp-2 hidden text-xs leading-snug text-ink-muted md:block">{purposeOf(prompt)}</span>}
+              {purposeOf(prompt) === '' ? null : <span className="sr-only">{purposeOf(prompt)}</span>}
             </button>
           ))}
         </nav>
 
         <div key={current.id} className="swap-in min-w-0 space-y-3">
-          <h3 className="card-h">{current.title}</h3>
+          <div>
+            <h3 className="card-h">{current.title}</h3>
+            {purposeOf(current) === '' ? null : <p className="mt-1 text-sm text-ink-muted">{purposeOf(current).startsWith('Added') ? purposeOf(current) : `Used for: ${purposeOf(current)}`}</p>}
+          </div>
           <textarea
             aria-label={current.title}
             value={text}
             onChange={(event) => { setStatus(null); setToast(null); setDraft(current.id, event.target.value); }}
             spellCheck
-            className={cn(FIELD_INPUT, 'h-56 resize-y py-2.5 text-[13px] leading-relaxed')}
+            className={cn(FIELD_INPUT, 'h-auto min-h-48 bg-surface py-3 text-sm leading-relaxed pointer-coarse:h-auto')}
           />
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className={cn('text-xs tabular-nums', tooLong ? 'font-bold text-coral-ink' : 'text-ink-muted')}>{text.length} / {maxChars}</span>
+            <span className={cn('text-xs tabular-nums', tooLong ? 'font-medium text-coral-ink' : 'text-ink-muted')}>{text.length} / {maxChars}</span>
             <div className="flex flex-wrap items-center gap-2">
               {canReset ? (
-                <button type="button" onClick={() => void reset()} className="inline-flex h-9 items-center rounded-xl px-3 text-sm font-bold text-accent-foreground hover:bg-accent">
+                <button type="button" onClick={() => void reset()} className="inline-flex h-9 items-center rounded-xl px-3 text-sm font-medium text-accent-foreground hover:bg-accent">
                   Reset to default
                 </button>
               ) : null}
@@ -143,11 +146,11 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
             </div>
           </div>
           {status === null || status.id !== current.id ? null : status.kind === 'ok'
-            ? <p role="status" className="swap-in text-[13px] font-semibold text-mint-ink">{status.text}</p>
-            : <p role="alert" className="swap-in rounded-lg bg-coral-soft px-3 py-1.5 text-[13px] font-semibold text-coral-ink">{status.text}</p>}
-          <details className="rounded-xl border border-line bg-surface-2 px-3 py-2">
-            <summary className="cursor-pointer text-[13px] font-bold text-ink">What the code adds</summary>
-            <p className="mt-2 text-[13px] leading-relaxed text-ink-muted">{current.locked}</p>
+            ? <p role="status" className="swap-in text-sm font-semibold text-mint-ink">{status.text}</p>
+            : <p role="alert" className="swap-in rounded-lg bg-coral-soft px-3 py-1.5 text-sm font-semibold text-coral-ink">{status.text}</p>}
+          <details className="py-1">
+            <summary className="cursor-pointer text-sm font-medium text-ink">Added automatically</summary>
+            <p className="mt-2 text-sm leading-relaxed text-ink-muted">{current.locked}</p>
           </details>
         </div>
       </div>

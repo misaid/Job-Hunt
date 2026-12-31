@@ -1,16 +1,16 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Megaphone } from 'lucide-react';
+import { Archive, ArchiveRestore, ChevronRight, Megaphone } from 'lucide-react';
 import { Chip, StatusPill } from '@/components/Chip';
 import { EmptyState, FilterEmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
-import { MediaCell } from '@/components/MediaCell';
+import { Media } from '@/components/Media';
 import { Segmented } from '@/components/Segmented';
 import { Toast, useToast } from '@/components/Toast';
 import { Button } from '@/components/ui/button';
 import { setCampaignArchived } from '@/lib/api';
 import { errorMessage } from '@/lib/error-message';
-import { formatCount, formatDate } from '@/lib/format';
+import { formatCount } from '@/lib/format';
 import { statusLabel } from '@/lib/labels';
 import { countBy } from '@/lib/count-by';
 import { useToggle } from '@/lib/use-toggle';
@@ -129,7 +129,8 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
           ? <p className="empty text-sm text-muted-foreground">Every campaign is archived.</p>
           : <FilterEmptyState message="No campaigns match these filters." onClear={clearAll} />
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div>
+        <div className="divide-y divide-line border-y border-line">
           {sorted.map((campaign) => {
             const archived = isArchived(campaign);
             const progress = campaign.targets === 0 ? 0 : Math.round((campaign.contacted / campaign.targets) * 100);
@@ -139,62 +140,62 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                 data-campaign={campaign.campaignId}
                 data-campaign-card={campaign.campaignId}
                 data-archived={archived ? 'true' : undefined}
-                className="lift-card surface-card card-pad cursor-pointer rounded-2xl bg-surface"
+                className="relative flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-2 px-1 py-4 transition-colors hover:bg-surface-2/60 sm:px-3"
                 onClick={() => onOpen(campaign.campaignId)}
               >
-                {/* Only the summary dims for an archived campaign; the action links below stay at full contrast. */}
-                <div className={archived ? 'opacity-60' : undefined}>
-                <div className="flex items-start gap-2">
-                  <div className="min-w-0 flex-1">
-                    <MediaCell kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="font-bold" />
-                    <p className="mt-1 truncate text-sm text-ink-muted">{campaign.roleTitle}</p>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {archived ? <Chip label="Archived" kind="status-closed" /> : null}
-                    {showStatusPill ? <StatusPill status={campaign.status} label={statusLabel(campaign.status)} /> : null}
-                  </div>
-                </div>
-                  <dl className="mt-3 grid grid-cols-4 divide-x divide-line rounded-xl bg-surface-2 py-2.5 text-center max-md:py-2">
-                    {([['targets', campaign.targets], ['contacted', campaign.contacted], ['accepted', campaign.accepted], ['replied', campaign.replied]] as const).map(([label, value]) => (
-                      <div key={label} className="min-w-0 px-1">
-                        <dd className={`text-lg font-extrabold leading-6 tabular-nums ${value === 0 ? 'text-ink-muted' : 'text-ink'}`}>{formatCount(value)}</dd>
-                        <dt className="text-[11px] font-medium text-ink-muted">{label}</dt>
+                {/* Only the summary dims for an archived campaign; the action links beside it stay at full contrast. */}
+                <div className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-2 ${archived ? 'opacity-60' : ''}`}>
+                  <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
+                    <Media kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="h-10 w-10 shrink-0 rounded-lg text-xs ring-1 ring-border" />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-[15px] font-medium text-ink">{campaign.company}</span>
+                        {archived ? <Chip label="Archived" kind="status-closed" /> : null}
+                        {showStatusPill ? <StatusPill status={campaign.status} label={statusLabel(campaign.status)} /> : null}
                       </div>
-                    ))}
-                  </dl>
-                  <div className="mt-3 flex items-baseline justify-between text-[11px] font-medium text-ink-muted max-md:hidden">
-                    <span>Contacted</span>
-                    <span className="tabular-nums">{progress}%</span>
+                      <p className="truncate text-sm text-ink-muted">{campaign.roleTitle}</p>
+                      <dl className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-ink-muted">
+                        {([[campaign.targets === 1 ? 'target' : 'targets', campaign.targets], ['contacted', campaign.contacted], ['accepted', campaign.accepted], ['replied', campaign.replied]] as const).filter(([, value], index) => index === 0 || value > 0).map(([label, value]) => (
+                          <div key={label} className="flex gap-1">
+                            <dd className="tabular-nums">{formatCount(value)}</dd>
+                            <dt>{label}</dt>
+                          </div>
+                        ))}
+                      </dl>
+                    </div>
                   </div>
-                  <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="mt-1 h-2 overflow-hidden rounded-full bg-surface-2 shadow-[inset_0_0_0_1px_var(--jh-line)] max-md:hidden">
-                    <div className={`grow-x h-full rounded-full ${progress >= 100 ? 'bg-mint' : 'bg-primary'}`} style={{ width: `${progress}%` }} />
-                  </div>
+                  <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="sr-only">{progress}% contacted</div>
+                  <span className="w-44 text-right text-sm text-ink max-sm:w-auto max-sm:basis-full max-sm:pl-[3.25rem] max-sm:text-left">
+                    {campaign.replied > 0 ? `${formatCount(campaign.replied)} replied` : campaign.accepted > 0 ? `${formatCount(campaign.accepted)} accepted, say hi` : campaign.contacted > 0 ? `${formatCount(campaign.contacted)} waiting` : 'Ready to contact'}
+                    {campaign.topScore === null ? null : <span className="block text-xs text-ink-muted">Top score {formatCount(campaign.topScore)}</span>}
+                  </span>
                 </div>
-                <div className="mt-3 flex items-center gap-3 border-t border-line pt-2 text-xs text-ink-muted">
-                  <span className={`min-w-0 flex-1 truncate ${archived ? 'opacity-60' : ''}`}>{campaign.topScore === null ? 'No score' : `Top score ${formatCount(campaign.topScore)}`} · {formatDate(campaign.createdAt)}</span>
+                <div className="flex items-center justify-end text-xs text-ink-muted max-sm:absolute max-sm:right-0 max-sm:top-2">
                   <button
                     type="button"
-                    className="shrink-0 rounded px-1 py-1 text-ink-muted hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11 pointer-coarse:px-2"
+                    className="row-quick shrink-0 rounded-md px-2 py-1 text-ink-muted hover:bg-surface-2 hover:text-ink sm:pointer-fine:absolute sm:pointer-fine:right-12 sm:pointer-fine:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:min-h-11 pointer-coarse:px-2"
                     data-archive-campaign={campaign.campaignId}
                     onClick={(event) => { event.stopPropagation(); void toggleArchived(campaign.campaignId, !archived, `${campaign.company} · ${campaign.roleTitle}`); }}
                   >
-                    {archived ? 'Restore' : 'Archive'}
+                    <span className="max-sm:sr-only">{archived ? 'Restore' : 'Archive'}</span>
+                    {archived ? <ArchiveRestore className="h-4 w-4 sm:hidden" aria-hidden="true" /> : <Archive className="h-4 w-4 sm:hidden" aria-hidden="true" />}
                   </button>
                   <Button
                     type="button"
-                    variant="link"
+                    variant="ghost"
                     size="sm"
-                    className="link h-auto min-h-6 shrink-0 gap-0.5 px-1 py-1 text-xs font-bold text-accent-foreground no-underline hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2"
+                    className="h-auto min-h-6 shrink-0 gap-0.5 px-2 py-1 text-xs font-medium max-sm:hidden pointer-coarse:min-h-11"
                     data-open-campaign={campaign.campaignId}
                     onClick={(event) => { event.stopPropagation(); onOpen(campaign.campaignId); }}
                   >
-                    Details
-                    <ChevronRight className="h-3 w-3" aria-hidden="true" />
+                    <span className="sr-only">Details</span>
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
                   </Button>
                 </div>
               </article>
             );
           })}
+        </div>
         </div>
       )}
       <Toast toast={toast} onDone={dismiss} />

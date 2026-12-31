@@ -34,7 +34,9 @@ describe('Campaigns cards', () => {
     expect(html).toContain('data-campaign-card="c1"');
     expect(html).toContain('role="progressbar"');
     expect(html).toContain('aria-valuenow="0"');
-    expect(html).toContain('>contacted<');
+    // A count of zero says nothing, so only the targets count is listed.
+    expect(html).toContain('>targets<');
+    expect(html).not.toContain('>contacted<');
   });
 
   it('drops the status pill when every card is active, and shows it once statuses differ', () => {
@@ -44,7 +46,7 @@ describe('Campaigns cards', () => {
 
   it('keeps Archive a quiet text button apart from the Details link', () => {
     const html = render([row('c1', 'Acme')]);
-    expect(html).toMatch(/<button[^>]*data-archive-campaign="c1"[^>]*>Archive<\/button>/);
+    expect(html).toMatch(/<button[^>]*data-archive-campaign="c1"[^>]*><span class="max-sm:sr-only">Archive<\/span>/);
     expect(html).toContain('data-open-campaign="c1"');
   });
 

@@ -23,10 +23,10 @@ describe('Shell', () => {
     expect(TABS.map((t) => t.label)).toEqual(labels);
   });
 
-  it('keeps the wordmark out of the heading outline and names the page with one hidden h1', () => {
+  it('keeps the wordmark out of the heading outline and names the page with one h1', () => {
     const html = render(0);
     expect(html.match(/<h1[ >]/g)).toHaveLength(1);
-    expect(html).toContain('<h1 class="sr-only">Board</h1>');
+    expect(html).toContain('<h1 class="page-title">Board</h1>');
     expect(html).not.toMatch(/<h1[^>]*>J\*b Hunt/);
   });
 

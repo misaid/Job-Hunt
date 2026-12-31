@@ -63,16 +63,17 @@ describe('Phone section bar', () => {
     expect(bar.className).not.toContain('overflow-x-auto');
   });
 
-  it('opens a sheet with three large rows and moves to a hidden section', async () => {
+  it('opens a sheet with its large rows and moves to a hidden section', async () => {
     render(<App />);
     fireEvent.click(more(await nav()));
     const sheet = await screen.findByRole('dialog', { name: 'More sections' });
-    const rows = within(sheet).getAllByRole('button');
-    expect(rows.map((row) => row.textContent)).toEqual(['Campaigns', 'People', 'Settings']);
+    // Refresh and the theme switch sit under the sections, off the phone header.
+    const rows = within(sheet).getAllByRole('button').filter((row) => row.closest('[data-more-actions]') === null);
+    expect(rows.map((row) => row.textContent)).toEqual(['Settings']);
     for (const row of rows) expect(row.className).toContain('min-h-14');
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Campaigns' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'More sections' })).toBeNull());
-    expect(document.querySelector('main h1')?.textContent).toBe('Campaigns');
+    expect(document.querySelector('main h1')?.textContent).toBe('Settings');
   });
 
   it('names and marks More for the hidden section, and reopens the sheet from there', async () => {
@@ -83,7 +84,7 @@ describe('Phone section bar', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Settings' }));
     const active = within(bar).getByRole('button', { name: 'More: Settings' });
     expect(active.getAttribute('aria-current')).toBe('page');
-    expect(active.textContent).toBe('Settings');
+    expect(active.textContent).toBe('More');
     fireEvent.click(active);
     expect(await screen.findByRole('dialog', { name: 'More sections' })).toBeTruthy();
   });
@@ -104,11 +105,11 @@ describe('Phone section bar', () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it('keeps all seven text tabs and no More button from md up', async () => {
+  it('keeps one text tab per section, Outreach covering people and campaigns, and no More button from md up', async () => {
     phone = false;
     render(<App />);
     const bar = await nav();
-    expect(labels(bar)).toEqual(['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Chat', 'Settings']);
+    expect(labels(bar)).toEqual(['Board', 'Outreach', 'Insights', 'Chat', 'Settings']);
     expect(within(bar).queryByRole('button', { name: /^More/ })).toBeNull();
   });
 });

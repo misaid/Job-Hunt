@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FileEdit, LayoutGrid, MessageSquarePlus, Repeat, UserPlus } from 'lucide-react';
-import { EmptyState } from '@/components/EmptyState';
+import { FileEdit, MessageSquarePlus, Repeat, UserPlus } from 'lucide-react';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { Card, CardContent } from '@/components/ui/card';
 import { formatCount, formatPercent } from '@/lib/format';
@@ -28,6 +27,9 @@ const STAGE_ICONS: Record<VariantStage, typeof UserPlus> = {
 
 const STAGE_ORDER: VariantStage[] = ['connection_note', 'first_message', 'follow_up'];
 
+/** A part of the example that changes per person. */
+const Slot = ({ children }: { children: string }) => <span className="rounded bg-surface-2 px-1.5 py-0.5 text-sm text-ink-muted">{children}</span>;
+
 export default function Variants({ payload }: VariantsProps) {
   const [search, setSearch] = useState('');
   const [stageActive, toggleStage, clearStage] = useToggle();
@@ -45,11 +47,15 @@ export default function Variants({ payload }: VariantsProps) {
 
   if (payload.variants.length === 0) {
     return (
-      <EmptyState
-        icon={<LayoutGrid aria-hidden="true" />}
-        title="No variants yet"
-        description="Ask your assistant to save a template."
-      />
+      <div>
+        <h2 className="card-h">Message variants</h2>
+        <p className="mt-1 text-sm text-ink-muted">Compare which wording gets more replies.</p>
+        <figure className="mt-5 rounded-2xl border border-line p-5">
+          <figcaption className="text-xs font-medium text-ink-muted">No variants yet. An example first message:</figcaption>
+          <p className="mt-3 text-[15px] leading-8 text-ink">Hi <Slot>first name</Slot>, I applied for the <Slot>role</Slot> opening at <Slot>company</Slot>. Could I ask how your team works?</p>
+        </figure>
+        <a href="#/chat" className="mt-4 inline-flex h-9 items-center rounded-[0.625rem] bg-primary px-4 text-sm font-medium text-primary-foreground pointer-coarse:h-11">Draft one in Chat</a>
+      </div>
     );
   }
 
@@ -97,10 +103,10 @@ export default function Variants({ payload }: VariantsProps) {
           const variants = byStage.get(stage) ?? [];
           return (
             <section key={stage} data-stage={stage}>
-              <h2 className="mb-1.5 flex items-center gap-2 text-sm font-extrabold">
+              <h2 className="mb-1.5 flex items-center gap-2 text-sm font-semibold">
                 <Icon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 {STAGE_LABELS[stage]}
-                <span className="rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                <span className="rounded-full bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                   {formatCount(variants.length)}
                 </span>
               </h2>
@@ -122,7 +128,7 @@ function VariantCard({ variant }: { variant: VariantPayload }) {
     <Card data-variant={variant.id}>
       <CardContent className="space-y-2 p-3.5">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="truncate text-sm font-extrabold">
+          <h3 className="truncate text-sm font-semibold">
             <span data-variant-code={variant.code} className="mr-1.5 rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{variant.code}</span>
             {variantLabel(variant.name)}
           </h3>
@@ -148,7 +154,7 @@ function VariantCard({ variant }: { variant: VariantPayload }) {
 function Stat({ label, value, format, tone }: { label: string; value: number; format: (value: number) => string; tone?: string }) {
   return (
     <div>
-      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className={`font-semibold tabular-nums ${value === 0 ? 'text-ink-muted' : tone ?? ''}`}>{format(value)}</dd>
     </div>
   );

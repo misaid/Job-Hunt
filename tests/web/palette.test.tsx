@@ -79,7 +79,8 @@ describe('command palette', () => {
     await screen.findByRole('button', { name: 'Search and jump' });
     const changesButton = within(await screen.findByRole('group', { name: 'Chat view' })).getByRole('button', { name: 'Changes' });
     fireEvent.click(changesButton);
-    expect(changesButton.getAttribute('aria-pressed')).toBe('true');
+    // The switch moves from the chat list to the page bar with the view, so it is looked up again.
+    await waitFor(() => expect(within(screen.getByRole('group', { name: 'Chat view' })).getByRole('button', { name: 'Changes' }).getAttribute('aria-pressed')).toBe('true'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Search and jump' }));
     const box = within(await screen.findByRole('dialog', {}, PALETTE_WAIT)).getByRole('combobox');

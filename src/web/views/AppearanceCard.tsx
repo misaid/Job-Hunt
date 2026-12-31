@@ -56,12 +56,12 @@ export default function AppearanceCard() {
     <section aria-labelledby="themes-title" className="surface-card card-pad grid gap-4 rounded-2xl bg-surface md:grid-cols-[13rem_minmax(0,52rem)] md:gap-8">
       <div>
         <h2 id="themes-title" className="card-h">Themes</h2>
-        <p className="mt-1 text-[13px] leading-snug text-ink-muted">One tap changes the whole dashboard. Your pick stays in this browser.</p>
+        <p className="mt-1 text-sm leading-snug text-ink-muted">One tap changes the whole dashboard. Your pick stays in this browser.</p>
       </div>
       <div className="min-w-0 space-y-5">
         <div className="flex flex-col gap-1.5">
-          <span id="themes-label" className="text-[13px] font-semibold text-ink">Theme</span>
-          <div ref={group} role="radiogroup" aria-labelledby="themes-label" onKeyDown={onKey} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          <span id="themes-label" className="sr-only">Theme</span>
+          <div ref={group} role="radiogroup" aria-labelledby="themes-label" onKeyDown={onKey} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
             {PRESETS.map((p) => {
               const on = p.id === familyPreset(preset);
               const hasCompanion = p.companion !== undefined;
@@ -81,11 +81,13 @@ export default function AppearanceCard() {
                   onClick={() => setPreset(p.id as ThemePreset)}
                   className={cn('palette-option', on && 'is-on')}
                 >
-                  <SwatchPreview swatch={p.swatch} companion={p.companion} variant={variant} />
+                  {p.id === 'system'
+                    ? <SwatchPreview swatch={PRESETS[1]!.swatch} companion={PRESETS[1]!.companion ?? p.swatch} variant={null} />
+                    : <SwatchPreview swatch={p.swatch} companion={p.companion} variant={variant} />}
                   <span className="grid gap-1 px-0.5 pt-2">
                     <span className="flex items-center justify-between gap-2">
                       <span id={`preset-name-${p.id}`} className="truncate text-sm font-semibold text-ink">{p.name}</span>
-                      {variant === null ? <span aria-hidden="true" className="palette-dot" /> : null}
+                      
                     </span>
                     {hasCompanion ? (
                       <span
@@ -93,7 +95,7 @@ export default function AppearanceCard() {
                         data-variant-slot=""
                         data-variant={variant ?? undefined}
                         className={cn(
-                          'justify-self-start text-[10px] font-medium uppercase leading-none tracking-[0.16em] text-ink-muted',
+                          'justify-self-start text-xs font-medium uppercase leading-none tracking-[0.16em] text-ink-muted',
                           variant === null && 'invisible',
                         )}
                       >
@@ -101,7 +103,7 @@ export default function AppearanceCard() {
                       </span>
                     ) : null}
                   </span>
-                  <span id={`preset-note-${p.id}`} className="block px-0.5 pt-0.5 text-xs leading-snug text-ink-muted">
+                  <span id={`preset-note-${p.id}`} className="sr-only">
                     {p.id === 'system' ? `${p.note} Now ${theme}.` : p.note}
                   </span>
                 </button>
@@ -114,12 +116,12 @@ export default function AppearanceCard() {
     <section aria-labelledby="filter-title" className="surface-card card-pad grid gap-4 rounded-2xl bg-surface md:grid-cols-[13rem_minmax(0,52rem)] md:gap-8">
       <div>
         <h2 id="filter-title" className="card-h">Profanity &amp; Slur Filter</h2>
-        <p className="mt-1 text-[13px] leading-snug text-ink-muted">Some words are not for polite company. Your pick stays in this browser.</p>
+        <p className="mt-1 text-sm leading-snug text-ink-muted">Some words are not for polite company. Your pick stays in this browser.</p>
       </div>
       <div className="min-w-0">
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <span id="filter-label" className="text-[13px] font-semibold text-ink">Filter profanity and slurs</span>
+            <span id="filter-label" className="text-sm font-semibold text-ink">Filter profanity and slurs</span>
             <p id="filter-note" className="mt-0.5 text-xs leading-snug text-ink-muted">
               {filterOn ? `On. This app calls itself ${CENSORED_NAME}.` : `Off. This app calls itself ${PLAIN_NAME}.`}
             </p>
@@ -133,11 +135,11 @@ export default function AppearanceCard() {
             data-profanity-filter
             onClick={() => setFilter(!filterOn)}
             className={cn(
-              'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border border-line outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
-              filterOn ? 'bg-primary' : 'bg-surface-2',
+              'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none',
+              filterOn ? 'bg-primary' : 'bg-[color-mix(in_srgb,var(--jh-ink)_22%,var(--jh-canvas))]',
             )}
           >
-            <span aria-hidden="true" className={cn('absolute left-0.5 h-5 w-5 rounded-full bg-surface shadow transition-transform motion-reduce:transition-none', filterOn ? 'translate-x-[22px]' : 'translate-x-0 bg-ink-muted')} />
+            <span aria-hidden="true" className={cn('absolute left-1 h-5 w-5 rounded-full bg-canvas shadow transition-transform motion-reduce:transition-none', filterOn ? 'translate-x-5' : 'translate-x-0')} />
           </button>
         </div>
       </div>

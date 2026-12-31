@@ -138,7 +138,7 @@ bulk or high-volume outreach.
 
 ## Agent harness
 
-The dashboard has a Chat tab and a corner buddy on the other tabs. They talk to a small agent that runs inside the dashboard process, using a model you choose on OpenRouter. The conversation and the tool results the model reads, such as job and contact details, are sent to OpenRouter. Chat is off until you add a key. Chat state is in `src/web/lib/chat.tsx`, `src/web/views/Chat.tsx` and `src/web/components/ChatBuddy.tsx`.
+The dashboard has a Chat tab. It talks to a small agent that runs inside the dashboard process, using a model you choose on OpenRouter. The conversation and the tool results the model reads, such as job and contact details, are sent to OpenRouter. Chat is off until you add a key. Chat state is in `src/web/lib/chat.tsx` and `src/web/views/Chat.tsx`.
 
 - **Loop.** `src/agent/chat/loop.ts` handles one user message: it sends the conversation to the model, runs the tool calls the model asks for through an in-process MCP client (the same MCP server Claude Code uses, built without the denied tools), and repeats until the model answers in text or a limit stops it. Every tool call gets a result, including unknown tools and malformed arguments. The model client is `src/agent/chat/openrouter.ts`.
 - **What it can touch.** `src/http/agent-policy.ts` classifies every tool. The chat can read (`get_*`, `list_*`), prepare drafts (`prepare_message`, `prepare_follow_up`, `prepare_connection_request(s)`, `save_variant`), edit local records (job status, notes, campaigns, snooze), and run the browser reads (`search_jobs`, `search_people`, `check_inbox`, `check_replies`, `refresh_people`, `check_accepted_connections`).

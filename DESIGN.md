@@ -90,7 +90,7 @@ components:
 
 **Creative North Star: "The Instrument Panel"**
 
-This is the incumbent dashboard language carried into the Chrome extension: quiet, factual, and built around one owned browser session. Charcoal and cream come from the brand mark; a minimal set of signal colors reports state without turning the interface into a control surface. Density is high but not cramped: rows do one job, labels are literal, and the last error is available without demanding attention.
+This is the language of the Chrome extension popup (the dashboard has its own section at the end): quiet, factual, and built around one owned browser session. Charcoal and cream come from the brand mark; a minimal set of signal colors reports state without turning the interface into a control surface. Density is high but not cramped: rows do one job, labels are literal, and the last error is available without demanding attention.
 
 The read-only popup is a narrow expression of the same system, not a new identity. It inherits the dashboard palette, system font stack, hairline separators, and restrained use of color. Dark mode is a tonal inversion of the same roles, not a separate personality.
 
@@ -202,3 +202,16 @@ Corners: 12px on the brand mark tile, 24px on the Today card, 20px on the other 
 - **Don't** show tokens, allowed origins, or page/DOM content.
 - **Don't** add shadows beyond the Today card or introduce a display typeface.
 - **Don't** rasterize the brand mark onto an opaque background.
+
+## Dashboard
+
+This is a personal app: keep its own character (the two typefaces, status dots and avatar rings, the full Insights report on one page). Do not strip it toward a generic chat product.
+
+The dashboard (`src/web`) follows the calm of current chat apps, not the popup above. Its tokens come from `docs/redesign/design-system/tokens.json` (`npx tsx scripts/gen-tokens.ts`).
+
+- **Type:** DM Sans for text, Space Grotesk for headings, both self-hosted. Text never drops below 13px. Page title 16px in the header bar, entity titles 20 to 24px.
+- **Colour:** neutral canvas and a near-black accent. Coral, sun and mint mean state only.
+- **Shell:** from 768px one top bar row (brand, goal rings, sections, search), a bottom bar on phones. Outreach adds a second bar for its view switch; Settings lists its sections at the top of the page.
+- **Outreach workspace:** Needs you, People and Campaigns are three views of one section. From 1024px each is a list, a main pane and (from 1280px) details. Below that, a list leads to a page. The full tables stay one click away.
+- **Surfaces:** hairlines and space over cards. Controls are 36px (44px for touch) with a 10px radius.
+- **Selection:** one quiet grey wash, the same in the top bar, lists and section menus.

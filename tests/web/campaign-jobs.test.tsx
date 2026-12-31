@@ -36,7 +36,7 @@ describe('CampaignDetail header', () => {
     const many = render({ ...base, campaign: { ...base.campaign, targets: 9 } });
     expect(many).toContain('9 targets');
     expect(many).not.toContain('campaign.targets');
-    expect(render({ ...base, campaign: { ...base.campaign, targets: 1 } })).toContain('1 target<');
+    expect(render({ ...base, campaign: { ...base.campaign, targets: 1 } })).toContain('1 target ·');
   });
 });
 
@@ -129,7 +129,7 @@ describe('CampaignDetail company link and labels', () => {
     const html = render({ ...base, campaign: { ...base.campaign, companyUrl: 'https://www.linkedin.com/company/acme/', jobUrl: 'https://example.test/job' } });
     expect(html).toContain('>Company<');
     expect(html).toContain('Job posting');
-    const styled = html.match(/font-bold text-accent-foreground hover:underline/g) ?? [];
+    const styled = html.match(/font-medium text-accent-foreground hover:underline/g) ?? [];
     expect(styled.length).toBeGreaterThanOrEqual(3);
   });
 });

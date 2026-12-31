@@ -1,7 +1,6 @@
 import { Suspense, useCallback, useDeferredValue, useEffect, useRef, useState, type ComponentProps } from 'react';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { AsyncPanel, ResolvedPanel } from '@/components/AsyncPanel';
-import ChatBuddy from '@/components/ChatBuddy';
 import DraftReview from '@/components/DraftReview';
 import JobPanel from '@/components/JobPanel';
 import Shell from '@/components/Shell';
@@ -14,7 +13,8 @@ import { usePersonActions } from '@/lib/person-actions';
 import { ActionsAvailableContext } from '@/lib/actions-available';
 import { afterLoad, lazyView } from '@/lib/lazy-views';
 import { isTypingTarget, queueFromRungs, waitingReplyCount } from '@/lib/outreach';
-import { useIsPhone } from '@/lib/media';
+import { useIsPhone, useIsWide } from '@/lib/media';
+import { CampaignPanes, PeoplePanes, WorkspaceSwitch, type WorkspaceView } from '@/views/Workspace';
 import { globalShortcut, type PaletteTarget } from '@/lib/palette';
 import { formatHash, parseHash } from '@/lib/route';
 import { useVisiblePollTick } from '@/lib/visible-poll';
@@ -102,12 +102,18 @@ export default function App() {
   const brand = useBrand();
   const [initial] = useState(() => parseHash(window.location.hash));
   const [tab, setTab] = useState<Tab>(initial.tab);
+  // "Open Settings" in the chat means the chat connection, not the first pane.
+  const [settingsPane, setSettingsPane] = useState<'limits' | 'chat'>('limits');
   // A palette "New chat" remounts Chat even when the tab was already open, resetting its Changes view and thread key.
   const [newChatNonce, setNewChatNonce] = useState(0);
   const phone = useIsPhone();
   // The tab pill moves on `tab` at once; the view under it follows on `shownTab`, rendered in the background. A heavy view
   // (Insights draws about eight charts) then cannot stall the pill's animation or the click that started it.
   const shownTab = useDeferredValue(tab);
+  const wide = useIsWide();
+  const workspace = wide && !phone;
+  // People and Campaigns can still be shown as full tables (export, paging, archive).
+  const [asTable, setAsTable] = useState(false);
   // Company grouping is the useful default: variant attribution only exists
   // for sends that recorded a variantId, which older rows never did.
   const [groupBy, setGroupBy] = useState<GroupBy>('company');
@@ -241,7 +247,6 @@ export default function App() {
     try { await postJson('/api/today/unsnooze', { personId: id }); } catch { return; }
     setSummaryTick((value) => value + 1);
   };
-  const snoozedPerson = personId === null ? undefined : summary.data?.rungs.snoozed?.find((entry) => entry.personId === personId);
   const queuedIds = new Set(summary.data === null ? [] : queueFromRungs(summary.data.rungs, new Set()).flatMap((group) => group.entries.map((entry) => entry.personId)));
   /** Opens Outreach on the first queued person at the job's company. False, with nothing changed, when no one there is waiting. */
   const nudgeCompany = (job: JobPayload): boolean => {
@@ -261,13 +266,17 @@ export default function App() {
   };
   const commitTab = (next: Tab): void => {
     setOutreachPerson(null);
+    setSettingsPane('limits');
     setTab(next);
     setJobId(null);
     setCampaignId(null);
     setPersonId(null);
     // The scope belongs to the high-score link that opened it, not to the tab.
     setPeopleFocus(null);
+    setAsTable(false);
   };
+
+  const openChatSettings = (): void => { changeTab('settings'); setSettingsPane('chat'); };
 
   const goTo = (target: PaletteTarget): void => {
     setPalette(null);
@@ -294,10 +303,29 @@ export default function App() {
     setTab('people');
   };
 
+  // Keyed by id, so one person's page never stands in for another's while it loads.
+  const campaignView = (id: string) => (
+    <AsyncPanel<CampaignDetailPayload> key={id} path={`/api/campaign/${encodeURIComponent(id)}`} reloadKey={refresh} label="This campaign">
+      {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onChanged={() => setSummaryTick((value) => value + 1)} onOpenPerson={openPerson} onOpenJob={setJobId} />}
+    </AsyncPanel>
+  );
+  const personView = (id: string) => {
+    const snoozed = summary.data?.rungs.snoozed?.find((entry) => entry.personId === id);
+    return (
+      <AsyncPanel<PersonDetailPayload> key={id} path={`/api/person/${encodeURIComponent(id)}`} reloadKey={`${refresh}.${personTick}`} label="This person">
+        {(payload) => (
+          <Suspense fallback={null}>
+            <PersonPageHost key={id} personId={id} browserBusy={browserBusy} onReload={() => setPersonTick((value) => value + 1)} onChanged={() => setSummaryTick((value) => value + 1)} payload={payload} onBack={() => setPersonId(null)} {...(snoozed === undefined ? {} : { snoozedUntil: snoozed.until, onWake: () => { void wake(id); } })} {...(queuedIds.has(id) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(id); } } : {})} onOpenCampaign={(campaign) => openCampaign(campaign, 'person')} />
+          </Suspense>
+        )}
+      </AsyncPanel>
+    );
+  };
+
   return (
     <MotionConfig reducedMotion="user">
       <ActionsAvailableContext.Provider value={actionsAvailable}>
-      {/* One chat state above every tab, so a run keeps streaming while the reader moves around (the buddy uses it too). */}
+      {/* One chat state above every tab, so a run keeps streaming while the reader moves around. */}
       <ChatProvider draftsWaiting={summary.data?.counts.pendingApprovals ?? 0}>
       <Shell
         tab={tab}
@@ -314,6 +342,9 @@ export default function App() {
         disconnected={disconnected}
         onPalette={() => setPalette('search')}
         immersive={shownTab === 'chat'}
+        detail={!workspace && ((shownTab === 'campaigns' && campaignId !== null) || (shownTab === 'people' && personId !== null))}
+        workspace
+        {...((workspace || (campaignId === null && personId === null)) && (shownTab === 'outreach' || shownTab === 'people' || shownTab === 'campaigns') ? { headingExtra: <><WorkspaceSwitch view={shownTab} onView={(next: WorkspaceView) => changeTab(next)} /><div id="ws-actions" className="ml-auto flex items-center gap-2" /></> } : {})}
       >
         {/* One wrapper per tab, keyed by the tab alone: switching tabs plays the rise once; a refetch or a move inside a tab (list to detail) keeps the same node and stays still. */}
         <div key={shownTab} className="tab-rise">
@@ -325,42 +356,38 @@ export default function App() {
           {shownTab === 'outreach' ? (
             // The summary App already polls: one request, not a second one for this view.
             <ResolvedPanel<SummaryPayload> result={summary} label="Outreach" onLoaded={onSummaryLoaded}>
-              {(payload) => <Outreach payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} />}
+              {(payload) => <Outreach embedded rail={workspace} payload={payload} initialPersonId={outreachPerson} onOpenPerson={openPerson} onSent={() => setSummaryTick((value) => value + 1)} memory={draftMemory.current} triage={triage} onTriageChange={setTriage} browserBusy={browserBusy} />}
             </ResolvedPanel>
           ) : null}
           {shownTab === 'campaigns' ? (
-            campaignId === null ? (
+            workspace && !asTable ? (
               <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={refresh} remember label="Campaigns">
-                {(payload) => <Campaigns payload={payload} onOpen={openCampaign} onChanged={() => setSummaryTick((value) => value + 1)} />}
+                {(payload) => <CampaignPanes payload={payload} selected={campaignId} onSelect={openCampaign} onTable={() => { setCampaignId(null); setAsTable(true); }} detail={campaignView} />}
               </AsyncPanel>
-            ) : (
-              <AsyncPanel<CampaignDetailPayload> path={`/api/campaign/${encodeURIComponent(campaignId)}`} reloadKey={refresh} label="This campaign">
-                {(payload) => <CampaignDetail payload={payload} onBack={closeCampaign} onChanged={() => setSummaryTick((value) => value + 1)} onOpenPerson={openPerson} onOpenJob={setJobId} />}
+            ) : campaignId === null ? (
+              <AsyncPanel<CampaignsPayload> path="/api/campaigns" reloadKey={refresh} remember label="Campaigns">
+                {(payload) => <Campaigns payload={payload} onOpen={(id) => { setAsTable(false); openCampaign(id); }} onChanged={() => setSummaryTick((value) => value + 1)} />}
               </AsyncPanel>
-            )
+            ) : campaignView(campaignId)
           ) : null}
           {shownTab === 'people' ? (
-            personId === null ? (
+            workspace && !asTable ? (
+              <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={refresh} remember label="People" variant="people">
+                {(payload) => <PeoplePanes payload={payload} selected={personId} onSelect={openPerson} onTable={() => { setPersonId(null); setAsTable(true); }} focusIds={peopleFocus} onClearFocus={() => setPeopleFocus(null)} detail={personView} />}
+              </AsyncPanel>
+            ) : personId === null ? (
               <AsyncPanel<PeoplePayload> path="/api/people" reloadKey={refresh} remember label="People" variant="people">
                 {(payload) => (
                   <People
                     payload={payload}
-                    onOpen={openPerson}
+                    onOpen={(id) => { setAsTable(false); openPerson(id); }}
                     onOpenCampaign={openCampaign}
                     focusIds={peopleFocus}
                     onClearFocus={() => setPeopleFocus(null)}
                   />
                 )}
               </AsyncPanel>
-            ) : (
-              <AsyncPanel<PersonDetailPayload> path={`/api/person/${encodeURIComponent(personId)}`} reloadKey={`${refresh}.${personTick}`} label="This person">
-                {(payload) => (
-                  <Suspense fallback={null}>
-                    <PersonPageHost key={personId} personId={personId} browserBusy={browserBusy} onReload={() => setPersonTick((value) => value + 1)} onChanged={() => setSummaryTick((value) => value + 1)} payload={payload} onBack={() => setPersonId(null)} {...(snoozedPerson === undefined ? {} : { snoozedUntil: snoozedPerson.until, onWake: () => { void wake(personId); } })} {...(queuedIds.has(personId) ? { onReply: () => { changeTab('outreach'); setOutreachPerson(personId); } } : {})} onOpenCampaign={(id) => openCampaign(id, 'person')} />
-                  </Suspense>
-                )}
-              </AsyncPanel>
-            )
+            ) : personView(personId)
           ) : null}
           {shownTab === 'insights' ? (
             <AsyncPanel<PerfPayload> path={`/api/perf?groupBy=${groupBy}`} reloadKey={refresh} remember label="Insights" keepPrevious="perf">
@@ -370,7 +397,7 @@ export default function App() {
           {shownTab === 'chat' ? (
             <Chat
               key={newChatNonce}
-              onOpenSettings={() => changeTab('settings')}
+              onOpenSettings={openChatSettings}
               onReview={setChatReview}
               onOpenJob={setJobId}
               onRefresh={refreshNow}
@@ -381,7 +408,7 @@ export default function App() {
               goals={summary.data?.goals ?? null}
             />
           ) : null}
-          {shownTab === 'settings' ? <SettingsHub reloadKey={refresh} /> : null}
+          {shownTab === 'settings' ? <SettingsHub reloadKey={refresh} initialPane={settingsPane} /> : null}
           {chatReview === null ? null : (
             <DraftReview
               key={chatReview.key}
@@ -391,17 +418,6 @@ export default function App() {
             />
           )}
         </div>
-        {/* Desktop keeps the corner buddy on every tab but Chat. On a phone it is unmounted: the four-tab bar and the
-            full-screen Chat own the small screen, and the / shortcut and buddy clearance go away with it. */}
-        {phone || tab === 'chat' ? null : (
-          <ChatBuddy
-            tab={tab}
-            onExpand={() => changeTab('chat')}
-            onOpenSettings={() => changeTab('settings')}
-            onSent={() => setSummaryTick((value) => value + 1)}
-            onOpenJob={setJobId}
-          />
-        )}
         {palette === null ? null : <PaletteLayer initial={palette} onClose={() => setPalette(null)} onNavigate={goTo} onNewChat={() => setNewChatNonce((n) => n + 1)} />}
         <AnimatePresence>
           {jobId === null ? null : (
