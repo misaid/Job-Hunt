@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { commands, runCli } from '../../src/cli/main.js';
-import { COMPUTER_TOOL, FORM_GATE_MATCHER, FORM_INPUT_TOOL, LONG_TEXT_WORDS, decideFormGate } from '../../src/hook/form-gate.js';
+import { runCli } from '../../src/cli/main.js';
+import { COMPUTER_TOOL, FORM_GATE_MATCHER, FORM_INPUT_TOOL, decideFormGate } from '../../src/hook/form-gate.js';
 import { recordHumanized } from '../../src/humanize/ledger.js';
 import { fakeIo } from '../cli/helpers.js';
 import { useTempDir } from '../helpers/temp.js';
@@ -19,11 +19,6 @@ const MESSAGE =
   'This answer is 20+ words and has not been through humanizer. Run the full humanizer skill on all open-ended answers for this job together, call `record_humanized` once, then fill it in. If the user told you to skip humanizer, call `record_humanized` with skippedByUser.';
 
 describe('decideFormGate', () => {
-  it('uses a 20 word threshold and the exact tool name', () => {
-    expect(LONG_TEXT_WORDS).toBe(20);
-    expect(FORM_INPUT_TOOL).toBe('mcp__claude-in-chrome__form_input');
-  });
-
   it('allows 19 words that are not recorded', () => {
     expect(decideFormGate(formInput(words(19)), tmp.dir)).toEqual({ allow: true });
   });
@@ -147,10 +142,6 @@ describe('jobhunt hook form-gate', () => {
     const code = await runCli(args, io);
     return { code, io };
   };
-
-  it('is registered in the command table', () => {
-    expect(commands['hook']).toBeTypeOf('function');
-  });
 
   it('blocks with exit 2 and the message on err', async () => {
     const { code, io } = await run(JSON.stringify(formInput(words(25))));

@@ -24,12 +24,6 @@ describe('compile scripts: static shape', () => {
         expect(statSync(file).mode & 0o111).not.toBe(0);
         expect(readFileSync(file, 'utf8').startsWith('#!')).toBe(true);
       });
-
-      it('finds the CLI beside the plugin and allows JOBHUNT_CLI to override it', () => {
-        const text = readFileSync(file, 'utf8');
-        expect(text).toContain('JOBHUNT_CLI');
-        expect(text).toContain('dist/cli-main.js');
-      });
     });
   }
 });

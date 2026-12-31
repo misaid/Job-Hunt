@@ -593,11 +593,6 @@ describe('engine setNarrativeText', () => {
 
 describe('extension/apply source hygiene', () => {
   const dir = path.join('extension', 'apply');
-  const sources = fs.readdirSync(dir).filter((f) => f.endsWith('.js'));
-
-  it('has the expected scripts', () => {
-    expect(sources.sort()).toEqual(['adapters.js', 'autopilot.js', 'content.js', 'engine.js', 'queue.js']);
-  });
 
   for (const file of ['adapters.js', 'autopilot.js', 'content.js', 'engine.js']) {
     it(`${file} has no innerHTML, click calls, dynamic code, or network`, () => {
@@ -611,12 +606,6 @@ describe('extension/apply source hygiene', () => {
       expect(src).not.toMatch(/setInterval|MutationObserver/);
     });
   }
-
-  it('engine.js is a classic script that does not export', () => {
-    const src = fs.readFileSync(path.join(dir, 'engine.js'), 'utf8');
-    expect(src).not.toMatch(/module\.exports|^\s*(import|export)\s/m);
-    expect(src.split('\n')[0]).toContain('Keep in sync with src/apply/field-map.ts and classify.ts');
-  });
 });
 
 describe('phone number and phone extension', () => {

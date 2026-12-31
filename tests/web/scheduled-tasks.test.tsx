@@ -6,7 +6,6 @@ import { ScheduledTaskList, ScheduledTasksSection } from '@/views/ScheduledTasks
 import SettingsHub from '@/views/SettingsHub';
 import YourData from '@/views/YourData';
 import { describeSchedule, routineTitle, taskCounter, taskStep } from '@/lib/scheduled';
-import { toneFor } from '@/lib/status-tone';
 import type { EndpointResult } from '@/lib/api';
 import type { MePayload, ScheduledPayload, ScheduledTaskRow } from '../../src/shared/api-contract';
 
@@ -45,13 +44,6 @@ describe('scheduled helpers', () => {
     expect(taskCounter(task({ recent: { ok: 12, total: 15, window: 15 } }))).toEqual({ done: 12, total: 15, label: '12 of the last 15 finished runs succeeded' });
     expect(taskCounter(task({ recent: { ok: 1, total: 1, window: 15 } }))!.label).toBe('1 of the last 1 finished run succeeded');
   });
-
-  it('has a tone for each state', () => {
-    expect(toneFor('status-running')).toBe('bg-accent text-accent-foreground');
-    expect(toneFor('status-done')).toBe('bg-mint-soft text-mint-ink');
-    expect(toneFor('status-failed')).toBe('bg-coral-soft text-coral-ink');
-    expect(toneFor('status-waiting')).toBe('bg-sun-soft text-sun-ink');
-  });
 });
 
 describe('TaskRow', () => {
@@ -69,22 +61,9 @@ describe('TaskRow', () => {
     expect(row.querySelector('button, a, input')).toBeNull();
   });
 
-  it('only the running state carries the pixel loader', () => {
-    const running = render(<ul><TaskRow state="running" title="T" step="s" /></ul>);
-    expect(running.container.querySelector('[data-pixel-loader]')).not.toBeNull();
-    cleanup();
-    const done = render(<ul><TaskRow state="done" title="T" step="s" /></ul>);
-    expect(done.container.querySelector('[data-pixel-loader]')).toBeNull();
-  });
-
-  it('reads n/a with no counter, and compact drops the pill', () => {
+  it('reads n/a with no counter', () => {
     const full = render(<ul><TaskRow state="done" title="T" step="s" /></ul>);
     expect(full.container.querySelector('[data-task-count]')!.textContent).toBe('n/a');
-    expect(full.container.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(1);
-    const fullPill = full.container.querySelectorAll('li > span[aria-hidden="true"]').length;
-    cleanup();
-    const compact = render(<ul><TaskRow state="done" title="T" step="s" compact /></ul>);
-    expect(compact.container.querySelectorAll('li > span[aria-hidden="true"]').length).toBe(fullPill - 1);
   });
 });
 

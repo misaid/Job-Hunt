@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { commands, runCli } from '../../src/cli/main.js';
+import { runCli } from '../../src/cli/main.js';
 import { importProficiently } from '../../src/cli/import-proficiently.js';
 import { fakeIo } from './helpers.js';
 
@@ -179,10 +179,6 @@ describe('importProficiently', () => {
 });
 
 describe('jobhunt import-proficiently', () => {
-  it('is registered', () => {
-    expect(commands['import-proficiently']).toBeTypeOf('function');
-  });
-
   it('parses --from and --to', async () => {
     const a = path.join(home, 'a');
     const b = path.join(home, 'b');

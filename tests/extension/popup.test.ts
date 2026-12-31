@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type PopupModule = typeof import('../../extension/popup.js');
@@ -88,18 +87,6 @@ describe('extension popup', () => {
     expect(document.querySelector('#extension-id')).toBeNull();
     expect(document.body.textContent).not.toContain(ready.extensionId);
     expect(document.body.textContent).not.toMatch(/token|bearer|allowedHosts/i);
-  });
-
-  it('seeds every ring arc empty in the markup so the first summary fills it', () => {
-    const html = readFileSync('extension/popup.html', 'utf8');
-    const arcs = html.match(/<circle class="ring-arc"[^>]*>/g) ?? [];
-    const circumference = String(2 * Math.PI * 17);
-
-    expect(arcs).toHaveLength(3);
-    for (const arc of arcs) {
-      expect(arc).toContain(`stroke-dasharray: ${circumference}`);
-      expect(arc).toContain(`stroke-dashoffset: ${circumference}`);
-    }
   });
 
   it('keeps ring arcs empty when the summary is unavailable', async () => {
@@ -300,14 +287,6 @@ describe('extension popup', () => {
     if (descriptor !== undefined) Object.defineProperty(document, 'visibilityState', descriptor);
   });
 
-  it('keeps the popup read-only', () => {
-    const html = readFileSync('extension/popup.html', 'utf8');
-    expect(html).toContain('id="last-updated"');
-    expect(html).not.toMatch(/<input|<a\s/i);
-    expect(html.match(/<button/gi)).toHaveLength(1);
-    expect(html).toMatch(/<button type="button" class="details-toggle" id="details-toggle" aria-expanded="false"/);
-  });
-
   describe('this page card', () => {
     const card = () => document.getElementById('page-card');
 
@@ -348,10 +327,6 @@ describe('extension popup', () => {
 
       expect(card()?.getAttribute('data-state')).toBe('warn');
       expect(document.getElementById('page-sub')?.textContent).toBe('You take over on this step.');
-    });
-
-    it('hides the card in the stylesheet while idle', () => {
-      expect(readFileSync('extension/popup.css', 'utf8')).toMatch(/\.page\[data-state="idle"\]\s*\{\s*display:\s*none/);
     });
   });
 

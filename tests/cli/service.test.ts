@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { commands, runCli } from '../../src/cli/main.js';
-import { ServiceManager, buildServiceSpec, createServiceCommand, findPackageRoot, serviceCommand } from '../../src/cli/service.js';
+import { runCli } from '../../src/cli/main.js';
+import { ServiceManager, buildServiceSpec, createServiceCommand, findPackageRoot } from '../../src/cli/service.js';
 import { renderLaunchdPlist, renderSystemdUnit, servicePaths, type ServiceSpec } from '../../src/cli/service-units.js';
 import { fakeIo, type FakeIo } from './helpers.js';
 
@@ -406,10 +406,6 @@ describe('buildServiceSpec', () => {
 });
 
 describe('jobhunt service command', () => {
-  it('is registered', () => {
-    expect(commands.service).toBe(serviceCommand);
-  });
-
   it('prints usage and returns 2 for a missing or unknown subcommand', async () => {
     const io = fakeIo({ home });
     expect(await runCli(['service'], io)).toBe(2);

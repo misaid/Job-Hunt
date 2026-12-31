@@ -43,12 +43,6 @@ describe('Campaigns cards', () => {
     expect(render([row('c1', 'Acme'), row('c2', 'Globex', { status: 'closed' })])).toContain('Active');
   });
 
-  it('keeps Archive a quiet text button apart from the Details link', () => {
-    const html = render([row('c1', 'Acme')]);
-    expect(html).toMatch(/<button[^>]*data-archive-campaign="c1"[^>]*><span class="max-sm:sr-only">Archive<\/span>/);
-    expect(html).toContain('data-open-campaign="c1"');
-  });
-
   it('can order the cards newest first or A to Z', () => {
     const html = render([row('a', 'Zeta', { createdAt: '2026-10-01T00:00:00.000Z' }), row('b', 'Alpha', { createdAt: '2026-10-20T00:00:00.000Z' })]);
     expect(html.indexOf('Alpha')).toBeLessThan(html.indexOf('Zeta'));

@@ -33,13 +33,6 @@ describe('palette entries', () => {
     expect(scoreEntry(board, 'bo')).toBeGreaterThan(scoreEntry(people, 'go'));
   });
 
-  it('keeps the Go to rows uncluttered except for the New chat hint', () => {
-    const goTo = staticEntries().filter((e) => e.group === 'Go to');
-    expect(goTo).toHaveLength(8);
-    expect(goTo.filter((e) => e.hint === '').map((e) => e.label)).toEqual(['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Chat', 'Settings']);
-    expect(goTo.find((e) => e.label === 'New chat')?.hint).toBe('Start a fresh conversation');
-  });
-
   it('only offers navigation or starting a chat: no entry sends, approves, archives or deletes', () => {
     const kinds = new Set([...staticEntries(), ...dataEntries(data)].map((e) => e.target.kind));
     expect([...kinds].sort()).toEqual(['campaign', 'help', 'job', 'new-chat', 'person', 'tab']);

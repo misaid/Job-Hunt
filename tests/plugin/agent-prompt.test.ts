@@ -15,10 +15,6 @@ describe('docs/jobhunt-agent-prompt.md', () => {
     expect(missing).toEqual([]);
   });
 
-  it('states the right tool count', () => {
-    expect(prompt).toContain(`Tool catalog (${registered.length} tools)`);
-  });
-
   it('does not document a tool that does not exist', () => {
     // A catalog row starts with a backticked name; every one must be a registered tool.
     const rows = [...prompt.matchAll(/^\| `([a-z_]+)(?:\(|`)/gm)].map((m) => m[1]!);

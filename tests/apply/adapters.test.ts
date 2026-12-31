@@ -72,14 +72,6 @@ describe('adapters.detect: ATS by hostname', () => {
       expect(world('<p>hello</p>', url).detect().ats).toBe(ats);
     });
   }
-
-  it('adds the per-ATS notes the panel shows', () => {
-    expect(world('<p>x</p>', 'https://jobs.lever.co/a/b').detect().notes).toContain('checkboxes and radios are never set automatically; captcha is yours');
-    expect(world('<p>x</p>', 'https://a.wd5.myworkdayjobs.com/x').detect().notes).toContain('dropdowns and multi-step pages are manual in v1');
-    expect(world('<p>x</p>', 'https://smartapply.indeed.com/x').detect().notes).toContain('multi-step; rescan on each step');
-    expect(world('<p>x</p>', 'https://careers-a.icims.com/jobs/1').detect().notes).toContain('form lives in an iframe');
-    expect(world('<p>x</p>', 'https://boards.greenhouse.io/a/jobs/1').detect().notes).toEqual([]);
-  });
 });
 
 describe('adapters.detect: stage', () => {

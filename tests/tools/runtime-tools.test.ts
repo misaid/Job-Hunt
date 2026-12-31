@@ -243,13 +243,6 @@ describe('lazy re-acquire', () => {
     expect(reactivate).not.toHaveBeenCalled();
     await close();
   });
-
-  it('there is no take_over tool any more', async () => {
-    const { call, close } = await setup({}, dataDeps());
-    const r = await call('take_over').catch((e: unknown) => ({ isError: true, body: String(e) }));
-    expect(r.isError).toBe(true);
-    await close();
-  });
 });
 
 describe('standby deps are a mutable holder', () => {

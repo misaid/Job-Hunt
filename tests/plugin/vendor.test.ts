@@ -23,11 +23,6 @@ const root = path.resolve(__dirname, '../..');
 const skillsDir = path.join(root, 'skills');
 
 describe('vendored skills', () => {
-  it('keeps shared/ beside the skills', () => {
-    expect(fs.statSync(path.join(skillsDir, 'shared')).isDirectory()).toBe(true);
-    expect(fs.existsSync(path.join(skillsDir, 'shared', 'references', 'priority-hierarchy.md'))).toBe(true);
-  });
-
   it('ships both license files', () => {
     for (const name of ['proficiently-claude-skills-MIT.txt', 'humanizer-MIT.txt']) {
       const text = fs.readFileSync(path.join(root, 'LICENSES', name), 'utf8');

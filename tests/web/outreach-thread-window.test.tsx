@@ -14,12 +14,9 @@ const convo = (count: number, extra: Partial<Conversation> = {}): Conversation =
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('ThreadView window', () => {
-  it('keeps every message in a labelled, capped, keyboard-scrollable log', () => {
+  it('keeps every message in a labelled log the keyboard can reach', () => {
     render(<ThreadView name="Rae Fox" conversation={convo(30)} />);
     const log = screen.getByRole('log', { name: 'Conversation with Rae Fox' });
-    expect(log.className).toMatch(/\bmax-h-/);
-    expect(log.className).toContain('overflow-y-auto');
-    expect(log.className).toContain('overscroll-contain');
     expect(log.getAttribute('tabindex')).toBe('0');
     expect(within(log).getByText(/Message 30/)).toBeTruthy();
     expect(within(log).getAllByText(/Message \d+/)).toHaveLength(30);

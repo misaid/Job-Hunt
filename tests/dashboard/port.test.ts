@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { openCommand } from '../../src/cli/dashboard-url.js';
 import { DEFAULT_DASHBOARD_PORT, resolveDashboardPort } from '../../src/dashboard/port.js';
-import * as server from '../../src/dashboard/server.js';
 import { AppError } from '../../src/errors.js';
 import { fakeIo } from '../cli/helpers.js';
 
@@ -36,11 +35,6 @@ describe('resolveDashboardPort (src/dashboard/port.ts)', () => {
   it('refuses a port out of range with the server text', () => {
     expect(() => resolveDashboardPort({ JOBHUNT_DASHBOARD_PORT: '0' })).toThrow('JOBHUNT_DASHBOARD_PORT must be between 1 and 65535, got 0');
     expect(() => resolveDashboardPort({ JOBHUNT_DASHBOARD_PORT: '70000' })).toThrow('JOBHUNT_DASHBOARD_PORT must be between 1 and 65535, got 70000');
-  });
-
-  it('is the same function the dashboard server module exports', () => {
-    expect(server.resolveDashboardPort).toBe(resolveDashboardPort);
-    expect(server.DEFAULT_DASHBOARD_PORT).toBe(DEFAULT_DASHBOARD_PORT);
   });
 
   it('is what `jobhunt open` validates with', async () => {

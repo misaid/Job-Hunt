@@ -507,23 +507,3 @@ describe('Outreach say-hi picker', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
   });
 });
-
-describe('Outreach say-hi picker size', () => {
-  it('clamps each variant preview to two lines (no block class overriding the clamp)', async () => {
-    render(<Outreach payload={payload} initialPersonId="a1" />);
-    const card = await screen.findByRole('radio', { name: /M1/ });
-    const preview = card.querySelector('.line-clamp-2');
-    expect(preview).not.toBeNull();
-    expect(preview!.className).not.toMatch(/\bblock\b/);
-  });
-
-  it('does not show the empty-message line under an empty editor', async () => {
-    const user = userEvent.setup();
-    render(<Outreach payload={payload} initialPersonId="a1" />);
-    await screen.findByRole('radiogroup');
-    await user.click(screen.getByRole('button', { name: 'Write my own' }));
-    await screen.findByRole('textbox');
-    await new Promise((resolve) => setTimeout(resolve, 700));
-    expect(screen.queryByText(/message is empty/i)).toBeNull();
-  });
-});

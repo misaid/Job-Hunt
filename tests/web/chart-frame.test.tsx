@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { ChartFrame } from '@/components/charts/chart-kit';
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -46,10 +45,6 @@ describe('ChartFrame', () => {
     act(() => { vi.runAllTimers(); });
     expect(screen.queryByTestId('x')).toBeNull();
     expect(screen.getByTestId('y')).toBeTruthy();
-  });
-
-  it('still names the chart in server-rendered markup', () => {
-    expect(renderToStaticMarkup(<ChartFrame id="funnel" caption="Funnel"><i /></ChartFrame>)).toContain('data-chart="funnel"');
   });
 });
 

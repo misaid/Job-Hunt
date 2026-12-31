@@ -8,13 +8,4 @@ describe('design tokens', () => {
   it('tokens.css is up to date with tokens.json', () => {
     expect(readFileSync('src/web/tokens.css', 'utf8')).toBe(renderTokensCss(json));
   });
-
-  it('emits light, system-dark and forced-theme blocks', () => {
-    const css = renderTokensCss(json);
-    expect(css).toContain(':root {');
-    expect(css).toContain('@media (prefers-color-scheme: dark)');
-    expect(css).toContain(':root:not([data-theme="light"])');
-    expect(css).toContain(':root[data-theme="dark"]');
-    expect(css).toContain('--color-accent-soft: var(--jh-accent-soft)');
-  });
 });

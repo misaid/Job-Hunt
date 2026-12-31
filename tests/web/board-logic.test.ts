@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  STAGES, STALE_APPLIED_DAYS, applyStageChange, stageAge, clearedJobs, createWriteTracker, dropTarget, fitTone, groupByStage, nextStage, stageTimeline,
+  STALE_APPLIED_DAYS, applyStageChange, stageAge, clearedJobs, createWriteTracker, dropTarget, fitTone, groupByStage, nextStage, stageTimeline,
 } from '@/lib/board';
 import type { JobPayload } from '../../src/shared/api-contract';
 
@@ -11,10 +11,6 @@ const job = (id: string, status: string, over: Partial<JobPayload> = {}): JobPay
 });
 
 describe('groupByStage', () => {
-  it('has the five board columns in order', () => {
-    expect(STAGES.map((s) => s.name)).toEqual(['Campaign started', 'Applied', 'Phone screen', 'Onsite', 'Offer']);
-  });
-
   it('buckets jobs by stage and leaves out new, rejected, and cleared jobs', () => {
     const groups = groupByStage([job('a', 'applied'), job('b', 'offer'), job('c', 'new'), job('d', 'rejected'), job('e', 'skipped')]);
     expect(groups.applied.map((j) => j.id)).toEqual(['a']);

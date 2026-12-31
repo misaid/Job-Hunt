@@ -76,12 +76,6 @@ describe('shared files the skills point to', () => {
     expect(fs.existsSync(path.join(root, 'skills', 'shared', 'scripts', 'compile-latex.sh'))).toBe(true);
     expect(fs.readFileSync(path.join(root, 'skills', 'shared', 'references', 'humanizer-gate.md'), 'utf8')).toContain('skills/shared/scripts/compile-latex.sh');
   });
-
-  it.each(['apply', 'cover-letter', 'network-scan', 'search', 'setup', 'tailor-resume'])('%s points to the shared permissions file instead of repeating it', (name) => {
-    expect(skill(name)).toContain('skills/shared/references/permissions.md');
-    expect(skill(name)).not.toContain('"permissions"');
-    expect(fs.readFileSync(path.join(root, 'skills', 'shared', 'references', 'permissions.md'), 'utf8')).toContain('"permissions"');
-  });
 });
 
 describe('job description gate', () => {

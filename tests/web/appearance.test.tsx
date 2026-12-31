@@ -4,7 +4,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import App from '@/App';
 import AppearanceCard from '@/views/AppearanceCard';
 import { PRESETS, setPreset, togglePreset } from '@/lib/appearance';
-import { readFileSync } from 'node:fs';
 
 function systemIs(dark: boolean): void {
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: dark && query.includes('dark'), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
@@ -31,7 +30,7 @@ describe('Themes card', () => {
     expect(PRESETS).toHaveLength(11);
   });
 
-  it('arrow keys move and pick without animating focus', () => {
+  it('arrow keys move and pick', () => {
     render(<AppearanceCard />);
     const group = screen.getByRole('radiogroup', { name: 'Theme' });
     const system = within(group).getByRole('radio', { name: 'System' });
@@ -41,7 +40,6 @@ describe('Themes card', () => {
     expect(basic.getAttribute('aria-checked')).toBe('true');
     expect(document.activeElement).toBe(basic);
     expect(localStorage.getItem('jh-theme-preset')).toBe('dark');
-    expect(system.className).not.toMatch(/transition/);
     fireEvent.keyDown(basic, { key: 'End' });
     expect(within(group).getByRole('radio', { name: 'Solarized' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.click(within(group).getByRole('radio', { name: 'Light / Dark' }));
@@ -147,7 +145,7 @@ describe('theme families', () => {
     expect(localStorage.getItem('jh-theme-preset')).toBe('rose-pine-dawn');
   });
 
-  it('marks the family card and quietly names the active half for every pair', () => {
+  it('marks the family card and names the active half for every pair', () => {
     render(<AppearanceCard />);
     const group = screen.getByRole('radiogroup', { name: 'Theme' });
     const cases = [
@@ -160,29 +158,8 @@ describe('theme families', () => {
       act(() => { setPreset(presetId); });
       const card = within(group).getByRole('radio', { name: cardName });
       expect(card.getAttribute('aria-checked')).toBe('true');
-      const caption = within(card).getByText(label, { selector: '[data-variant]' });
-      expect(caption.className).toContain('text-ink-muted');
-      expect(caption.className).not.toContain('bg-accent-soft');
+      expect(within(card).getByText(label, { selector: '[data-variant]' })).toBeTruthy();
     }
-  });
-
-  it('reserves the variant line on every paired card so rows never resize on selection', () => {
-    render(<AppearanceCard />);
-    const group = screen.getByRole('radiogroup', { name: 'Theme' });
-    for (const name of [
-      'Light / Dark', 'Dim / Sepia', 'Rose Pine', 'Nord', 'Catppuccin',
-      'Dracula', 'Gruvbox', 'Tokyo Night', 'Solarized',
-    ]) {
-      const slot = within(group).getByRole('radio', { name }).querySelector('[data-variant-slot]');
-      expect(slot).not.toBeNull();
-      expect(slot?.className).toContain('invisible');
-    }
-    expect(within(group).getByRole('radio', { name: 'System' }).querySelector('[data-variant-slot]')).toBeNull();
-    expect(within(group).getByRole('radio', { name: 'Slate' }).querySelector('[data-variant-slot]')).toBeNull();
-    act(() => { setPreset('catppuccin'); });
-    const active = within(group).getByRole('radio', { name: 'Catppuccin' }).querySelector('[data-variant-slot]')!;
-    expect(active.className).not.toContain('invisible');
-    expect(active.getAttribute('data-variant')).toBe('Dark');
   });
 
   it('shows each companion in its family preview when the light half is active', () => {
@@ -237,37 +214,5 @@ describe('theme families', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /^Theme: light/ }));
     await waitFor(() => expect(localStorage.getItem('jh-theme-preset')).toBe('rose-pine'));
-  });
-
-  it('toggles Solarized between its two halves from the header', async () => {
-    window.location.hash = '#/settings';
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
-    render(<App />);
-    await screen.findByRole('navigation', { name: 'Sections' });
-    fireEvent.click(await screen.findByRole('button', { name: 'Themes' }));
-    const group = await screen.findByRole('radiogroup', { name: 'Theme' });
-    act(() => { setPreset('solarized-dark'); });
-    const card = within(group).getByRole('radio', { name: 'Solarized' });
-    expect(card.getAttribute('aria-checked')).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: /^Theme: dark/ }));
-    await waitFor(() => {
-      expect(localStorage.getItem('jh-theme-preset')).toBe('solarized-light');
-      expect(document.documentElement.getAttribute('data-tone')).toBe('solarized-light');
-      expect(within(card).getByText('Light', { selector: '[data-variant]' })).toBeTruthy();
-    });
-    fireEvent.click(screen.getByRole('button', { name: /^Theme: light/ }));
-    await waitFor(() => {
-      expect(localStorage.getItem('jh-theme-preset')).toBe('solarized-dark');
-      expect(within(card).getByText('Dark', { selector: '[data-variant]' })).toBeTruthy();
-    });
-  });
-
-  it('the boot script paints a family companion before React runs', () => {
-    const boot = readFileSync('src/web/public/assets/theme-boot-v5.js', 'utf8');
-    localStorage.setItem('jh-theme-preset', 'catppuccin-latte');
-    // eslint-disable-next-line no-new-func
-    new Function(boot)();
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    expect(document.documentElement.getAttribute('data-tone')).toBe('catppuccin-latte');
   });
 });

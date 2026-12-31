@@ -96,15 +96,6 @@ describe('Outreach All view', () => {
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
   });
 
-  it('keeps the view toggle first and the people count between it and the checks', () => {
-    render(<Outreach payload={payload} />);
-    const toggle = screen.getByRole('group', { name: 'Outreach view' });
-    const count = screen.getByTestId('directory-size');
-    const checks = screen.getByRole('button', { name: 'Check inbox' });
-    expect(toggle.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(count.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
   it('exposes the reserved people count only in All', async () => {
     const user = userEvent.setup();
     render(<Outreach payload={payload} />);

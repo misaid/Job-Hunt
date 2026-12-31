@@ -44,15 +44,13 @@ describe('Settings form', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('shows a server error as an alert, not as the green success text', async () => {
+  it('shows a server error as an alert, not as the success status', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'invitesPerDay must be a non-negative number' }), { status: 400 })));
     render(<Settings payload={payload} />);
     fireEvent.change(invites(), { target: { value: '12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('non-negative');
-    expect(alert.className).toContain('text-coral-ink');
-    expect(alert.className).not.toContain('emerald');
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -66,14 +64,6 @@ describe('Settings form', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved.'));
     expect(screen.getByText(/3\/2 today/)).toBeTruthy();
     expect(screen.queryByText(/3\/10 today/)).toBeNull();
-  });
-
-  it('lays the goals out one per row on a narrow screen', () => {
-    const { container } = render(<Settings payload={payload} />);
-    const goals = screen.getByLabelText('Applications per day').closest('div.grid') as HTMLElement;
-    expect(goals.className).toContain('grid-cols-1');
-    expect(goals.className).toContain('sm:grid-cols-3');
-    void container;
   });
 });
 

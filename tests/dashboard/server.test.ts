@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { resolveDashboardPort, startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
+import { startDashboardServer, type DashboardServer } from '../../src/dashboard/server.js';
 import { loadConfig } from '../../src/config.js';
 import { SqliteStateStore } from '../../src/store/sqlite-state.js';
 import { Store } from '../../src/store/repository.js';
@@ -22,18 +22,6 @@ const start = async (): Promise<DashboardServer> => {
   running = await startDashboardServer({ config: { ...loadConfig({}), dataDir: tmp.dir, jobhuntDir: tmp.dir, requireHumanizer: false, dbPath: path.join(tmp.dir, 'state.db') }, token: TOKEN, port: 0 });
   return running;
 };
-
-describe('resolveDashboardPort', () => {
-  it('defaults to 8787', () => {
-    expect(resolveDashboardPort({})).toBe(8787);
-  });
-
-  it('accepts an override and rejects nonsense', () => {
-    expect(resolveDashboardPort({ JOBHUNT_DASHBOARD_PORT: '9001' })).toBe(9001);
-    expect(() => resolveDashboardPort({ JOBHUNT_DASHBOARD_PORT: 'seven' })).toThrow(/port number/);
-    expect(() => resolveDashboardPort({ JOBHUNT_DASHBOARD_PORT: '70000' })).toThrow(/between 1 and 65535/);
-  });
-});
 
 describe('startDashboardServer', () => {
   it('refuses a data route without the token', async () => {

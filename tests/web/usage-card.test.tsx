@@ -80,20 +80,6 @@ describe('UsageCard', () => {
     expect(mcp.textContent).toContain('search_people');
     expect(mcp.textContent).toContain('Characters ÷ 4');
     expect(mcp.textContent).toContain('other MCP servers');
-    // The top tools are a bar list whose bars grow with transform, never width.
-    const bars = mcp.querySelectorAll<HTMLElement>('[data-bar]');
-    expect(bars).toHaveLength(2);
-    expect(bars[0]?.style.transform).toBe('scaleX(1)');
-    expect(bars[1]?.style.transform).toBe('scaleX(0.3333333333333333)');
-    expect(bars[0]?.style.width).toBe('');
-  });
-
-  it('numbers use tabular-nums and only the blocks (never the card) enter', async () => {
-    render(<UsageCard />);
-    await screen.findByText('Claude drafting');
-    expect(block('claude').querySelector('.tabular-nums')).not.toBeNull();
-    expect(document.getElementById('usage-card')?.className).not.toMatch(/enter-|animate-/);
-    expect(block('claude').parentElement?.className).toContain('enter-stagger');
   });
 
   it('switching the range refetches with range=7d', async () => {

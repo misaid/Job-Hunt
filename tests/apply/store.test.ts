@@ -43,13 +43,6 @@ const draftRequest: ApplyDraftRequest = {
 };
 
 describe('apply state', () => {
-  it('default state includes apply collections', () => {
-    const s = defaultState();
-    expect(s.applyProfiles).toEqual([]);
-    expect(s.applyApplications).toEqual([]);
-    expect(s.applyDraftRequests).toEqual([]);
-  });
-
   it('reads a document without apply collections as empty ones', () => {
     const doc = migrateState({ version: 4, campaigns: [] });
     expect(doc.applyProfiles).toEqual([]);

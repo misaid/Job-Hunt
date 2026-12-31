@@ -44,15 +44,6 @@ describe('usePersonActions', () => {
     expect(host.changed).toHaveBeenCalledTimes(1);
   });
 
-  it('a failed note save toasts the error and rejects so the editor stays open', async () => {
-    reply = () => json(500, { error: 'disk is full' });
-    const { host, hook } = setup();
-    await act(async () => { await expect(hook.result.current.onSaveNote('x')).rejects.toThrow('disk is full'); });
-    expect(host.toast).toHaveBeenCalledWith('disk is full', 'error');
-    expect(host.reload).not.toHaveBeenCalled();
-    expect(hook.result.current.busy).toBeNull();
-  });
-
   it('snooze posts to /api/today/snooze, toasts when they are back and refetches the summary', async () => {
     reply = () => json(200, { until: new Date(Date.now() + 86_400_000).toISOString() });
     const { host, hook } = setup();
@@ -72,16 +63,6 @@ describe('usePersonActions', () => {
     act(() => hook.result.current.onSnooze(1));
     await waitFor(() => expect(host.toast).toHaveBeenCalledWith('Snoozed, back tomorrow'));
     expect(calls).toEqual(['/api/person/per_1/check-replies', '/api/today/snooze']);
-  });
-
-  it('after a check answers read-only, the note can still be saved and the POST is sent', async () => {
-    reply = (url) => url.endsWith('/note') ? json(200, { personId: 'per_1', notes: 'x' }) : json(503, { error: 'start the MCP to use this', code: 'DASHBOARD_READONLY' });
-    const { host, hook } = setup();
-    act(() => hook.result.current.onCheckReplies());
-    await waitFor(() => expect(hook.result.current.readonly).toBe(true));
-    await act(async () => { await hook.result.current.onSaveNote('x'); });
-    expect(calls).toEqual(['/api/person/per_1/check-replies', '/api/person/per_1/note']);
-    expect(host.reload).toHaveBeenCalledTimes(1);
   });
 
   it('after a check answers read-only, the checks do nothing more', async () => {

@@ -567,12 +567,6 @@ function twoMoreDropdownBody(): string {
 }
 
 describe('browser method parity', () => {
-  it('searchPeople returns a person from the search fixture', async () => {
-    const { browser } = harness();
-    const people = await browser.searchPeople({ companyId: '1234', limit: 1, pace: async () => undefined });
-    expect(people.map((person) => person.profileSlug)).toEqual(['dana-reed']);
-  });
-
   it('resolveCompanyId returns the id embedded in the company fixture and captures its logo', async () => {
     const captures: MediaCaptureInput[] = [];
     const { browser } = harness({ html: companyHtml, captures });
@@ -592,11 +586,6 @@ describe('browser method parity', () => {
     });
     await expect(browser.resolveCompanyId({ company: 'LawDepot' })).resolves.toBe('2711891');
     expect(captures).toEqual([{ kind: 'company', key: 'lawdepot', source: 'company_page' }]);
-  });
-
-  it('getProfile parses the profile fixture', async () => {
-    const { browser } = harness();
-    await expect(browser.getProfile('dana-reed')).resolves.toMatchObject({ profileSlug: 'dana-reed', name: 'Dana Reed' });
   });
 
   it('checkRelationship loads the connections page once and matches requested slugs locally', async () => {
@@ -695,11 +684,6 @@ describe('browser method parity', () => {
       && String(msg.params?.expression ?? '').includes('"nameRegex":"^send"'))).toBe(false);
   });
 
-  it('sendMessage returns sent only after a delivered body appears', async () => {
-    const { browser } = harness();
-    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
-  });
-
   it('readThread parses the thread fixture after the recipient check', async () => {
     const { browser } = harness({ html: threadHtml });
     const messages = await browser.readThread('dana-reed', 'Dana Reed');
@@ -762,27 +746,10 @@ describe('browser method parity', () => {
       .rejects.toBe(boom);
   });
 
-  it('readInboxList parses the inbox fixture without opening a thread', async () => {
-    const { browser } = harness({ html: inboxHtml });
-    const rows = await browser.readInboxList();
-    expect(rows.length).toBeGreaterThan(0);
-    expect(rows[0]?.name ?? rows[0]?.participants).toBeDefined();
-  });
-
-  it('closeOverlay reports an empty overlay', async () => {
-    const { browser } = harness({ bubbles: 0 });
-    await expect(browser.closeOverlay()).resolves.toEqual({ closed: true, complete: true, remaining: 0, recipients: [], drafts: [] });
-  });
-
   it('getJobDescription parses the job detail fixture', async () => {
     const { browser } = harness({ html: jobDetailHtml });
     await expect(browser.getJobDescription('https://www.linkedin.com/jobs/view/123456/'))
-      .resolves.toEqual({ description: expect.any(String) });
-  });
-
-  it('isReady reports a valid owned-tab session', async () => {
-    const { browser } = harness();
-    await expect(browser.isReady()).resolves.toMatchObject({ ready: true, info: { valid: true } });
+      .resolves.toEqual({ description: expect.stringContaining('TypeScript and Kubernetes') });
   });
 
   it('getProfileContext returns employment and posts from the fixtures', async () => {

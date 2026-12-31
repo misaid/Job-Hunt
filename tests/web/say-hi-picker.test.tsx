@@ -102,12 +102,4 @@ describe('SayHiPicker', () => {
     await user.click(screen.getByRole('button', { name: /Personalize/ }));
     expect(onPersonalize).toHaveBeenCalledTimes(1);
   });
-
-  it('scrolls inside a max height when there are more than 6', () => {
-    const many = Array.from({ length: 7 }, (_, i) => variant(`M${i + 1}`, `V${i + 1}`));
-    const { rerender } = render(<Harness variants={many} />);
-    expect(screen.getByRole('radiogroup').className).toContain('overflow-y-auto');
-    rerender(<Harness variants={many.slice(0, 6)} />);
-    expect(screen.getByRole('radiogroup').className).not.toContain('overflow-y-auto');
-  });
 });

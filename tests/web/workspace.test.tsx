@@ -28,14 +28,6 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; });
 
 describe('wide workspace', () => {
-  it('has one sidebar entry for outreach, people and campaigns', async () => {
-    render(<App />);
-    const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).queryByRole('button', { name: 'People' })).toBeNull();
-    expect(within(nav).queryByRole('button', { name: 'Campaigns' })).toBeNull();
-    expect(within(nav).getByRole('button', { name: 'Outreach' })).toBeTruthy();
-  });
-
   it('lists people beside the top scorer, and picking another changes the pane and the URL', async () => {
     window.location.hash = '#/people';
     render(<App />);

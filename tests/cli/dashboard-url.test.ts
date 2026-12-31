@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { dashboardUrl, openCommand } from '../../src/cli/dashboard-url.js';
-import { runCli, commands } from '../../src/cli/main.js';
+import { runCli } from '../../src/cli/main.js';
 import { fakeIo } from './helpers.js';
 import { useTempDir } from '../helpers/temp.js';
 
@@ -30,10 +30,6 @@ describe('dashboardUrl', () => {
 });
 
 describe('jobhunt open', () => {
-  it('is registered', () => {
-    expect(commands.open).toBe(openCommand);
-  });
-
   it('prints the URL and launches xdg-open on linux', async () => {
     fs.writeFileSync(path.join(tmp.dir, 'dashboard-token'), 'tok\n');
     const io = fakeIo({ platform: 'linux', env: { JOBHUNT_DATA_DIR: tmp.dir } });

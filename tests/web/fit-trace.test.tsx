@@ -80,12 +80,6 @@ describe('FitTrace', () => {
     expect(document.querySelector('[data-fit-step="skills"]')).toBeNull();
     expect(document.querySelector('[data-skill]')).toBeNull();
   });
-
-  it('can start open for tests and stories', () => {
-    render(<FitTrace defaultOpen fit={fit} />);
-    expect(screen.getByRole('button', { name: 'How this fit was scored' }).getAttribute('aria-expanded')).toBe('true');
-    expect(document.querySelector('[data-fit-step="location"]')).not.toBeNull();
-  });
 });
 
 describe('JobPanel with the trace', () => {

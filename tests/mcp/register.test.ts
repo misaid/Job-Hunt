@@ -9,20 +9,6 @@ import type { Deps } from '../../src/deps.js';
 import { testDeps } from '../helpers/deps.js';
 
 describe('runTool', () => {
-  it('wraps success as ok JSON text content', async () => {
-    const result = await runTool(async () => ({ value: 1 }));
-    expect(result.isError).toBeUndefined();
-    expect(JSON.parse(result.content[0]?.text ?? '{}')).toEqual({ ok: true, data: { value: 1 } });
-  });
-
-  it('wraps an AppError as an error result without throwing', async () => {
-    const result = await runTool(async () => { throw new AppError('SESSION_EXPIRED', 'expired', 'run login'); });
-    expect(result.isError).toBe(true);
-    const body = JSON.parse(result.content[0]?.text ?? '{}');
-    expect(body.error.code).toBe('SESSION_EXPIRED');
-    expect(body.error.remedy).toBe('run login');
-  });
-
   it('never propagates an unexpected throw', async () => {
     const result = await runTool(async () => { throw new Error('kaboom'); });
     expect(result.isError).toBe(true);

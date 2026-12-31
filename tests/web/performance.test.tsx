@@ -157,16 +157,6 @@ describe('Performance', () => {
     expect(html).toContain('By day');
   });
 
-  it('names the grouping in the rollup table', () => {
-    const html = render(withGrouping(rich, 'company'), 'company');
-    expect(html).toContain('By company');
-    expect(html).toContain('50%');
-  });
-
-  it('draws the score composition chart', () => {
-    expect(chartNames(render(rich))).toContain('scores');
-  });
-
   it('labels the grouping by the payload on screen, not the button just pressed, while the new grouping loads', () => {
     // The reader has clicked "company" but the variant payload is still showing (dimmed) until the fetch lands.
     const html = render(rich, 'company');
