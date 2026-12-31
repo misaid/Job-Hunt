@@ -194,21 +194,38 @@ html { -webkit-tap-highlight-color: transparent; }
  *  - two heading steps inside a page: .card-h (16px/700) for a card's title, .card-sub (14px/700) inside a card.
  * The tab bar names the page, so there is no visible page title anywhere (the h1 is for screen readers).
  */
+/*
+ * The spacing hierarchy, one scale for every page (desktop values; phone and tablet step down):
+ *   --jh-gutter    32px  screen edge to content: the logo, the Board, Insights and the first letter of every list row sit on this line;
+ *   --jh-divider   24px  either side of a rule between two columns (a rail's text ends 24px before it, the pane's text starts 24px after);
+ *   --jh-section   24px  top inset under the header, and one group of the page to the next (a toolbar and its body);
+ *   --jh-stack     16px  one card, tile or column to the next;
+ *   --jh-row-pad   12px  inside a list row, so a row's box starts 12px before its text;
+ *   8px and below        related controls and the lines inside a row.
+ * Use these, not a literal, so a page cannot drift from the rest.
+ */
 :root {
   --jh-page: 80rem;
   --jh-gutter: 1rem;
-  --jh-stack: 1.25rem;
+  --jh-divider: 1rem;
+  --jh-section: 1.25rem;
+  --jh-stack: 1rem;
+  --jh-row-pad: 0.75rem;
   --jh-card-pad: 1rem;
   --jh-control: 2.25rem;
 }
 @media (min-width: 640px) { :root { --jh-gutter: 1.5rem; --jh-card-pad: 1.25rem; } }
+@media (min-width: 768px) { :root { --jh-gutter: 2rem; --jh-divider: 1.5rem; --jh-section: 1.5rem; } }
 @media (pointer: coarse) { :root { --jh-control: 2.75rem; } }
 :root { --jh-top: 3.5rem; }
-.app-main { min-width: 0; max-width: calc(var(--jh-page) + 4rem); width: 100%; margin-inline: auto; padding: 1rem 2rem calc(2rem); }
+/* Reserve the scrollbar's width on every page, so a tall page (Insights) and a short one (Board) have the same content width and nothing shifts sideways on a tab change. */
+@media (min-width: 768px) { html { scrollbar-gutter: stable; } }
+.app-main { min-width: 0; max-width: calc(var(--jh-page) + 4rem); width: 100%; margin-inline: auto; padding: var(--jh-section) var(--jh-gutter) var(--jh-gutter); }
 .page-title { font-size: 1.5rem; line-height: 2rem; font-weight: 600; color: var(--jh-ink); margin-bottom: 1.5rem; }
 .side-item {
   display: flex; align-items: center; gap: 0.5rem; min-height: 2.25rem; padding: 0 0.625rem;
   border-radius: 0.625rem; font-size: 0.875rem; font-weight: 500; text-align: left; white-space: nowrap;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
 }
 .side-item:hover { background-color: color-mix(in srgb, var(--jh-ink) 6%, transparent); }
 .side-item[aria-current="page"] { background-color: color-mix(in srgb, var(--jh-ink) 9%, transparent); }
@@ -228,7 +245,7 @@ html { -webkit-tap-highlight-color: transparent; }
 @media (min-width: 768px) {
   .app-side {
     position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.75rem;
-    min-height: var(--jh-top); padding: 0 1rem; background-color: var(--jh-canvas); border-bottom: 1px solid var(--jh-line);
+    min-height: var(--jh-top); padding: 0 calc(var(--jh-gutter) - 0.5rem); background-color: var(--jh-canvas); border-bottom: 1px solid var(--jh-line);
   }
 }
 @media (min-width: 768px) and (max-width: 1023px) { :root { --jh-top: 4.8125rem; } .app-side { padding-block: 0.375rem; } }
@@ -366,11 +383,11 @@ button.say-hi-card:not(:disabled, .touch-none) {
 @keyframes jh-reveal-left { from { clip-path: inset(0 100% 0 0); opacity: 0.4; } to { clip-path: inset(0 0 0 0); opacity: 1; } }
 @keyframes jh-reveal-up { from { clip-path: inset(100% 0 0 0); opacity: 0.4; } to { clip-path: inset(0 0 0 0); opacity: 1; } }
 @keyframes jh-reveal-down { from { clip-path: inset(0 0 100% 0); opacity: 0.4; } to { clip-path: inset(0 0 0 0); opacity: 1; } }
-.chart-reveal { animation: 480ms var(--ease-out) backwards; }
+.chart-reveal { animation: 340ms var(--ease-out) backwards; }
 .chart-reveal[data-reveal="left"] { animation-name: jh-reveal-left; }
 .chart-reveal[data-reveal="up"] { animation-name: jh-reveal-up; }
 .chart-reveal[data-reveal="down"] { animation-name: jh-reveal-down; }
-.chart-reveal[data-replay="true"] { animation-duration: 260ms; }
+.chart-reveal[data-replay="true"] { animation-duration: 200ms; }
 @media (prefers-reduced-motion: reduce) {
   .chart-reveal { animation: jh-fade 200ms var(--ease-out) backwards; }
 }
@@ -382,22 +399,24 @@ button.say-hi-card:not(:disabled, .touch-none) {
  *  - a status line that changes text swaps with a touch of blur so the two strings never read as two objects.
  * Nothing here runs on a keyboard action or a poll; reduced motion keeps the fade and drops the movement.
  */
-@keyframes jh-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes jh-rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes jh-grow { from { transform: scaleX(0); } }
 @keyframes jh-swap { from { opacity: 0; filter: blur(2px); } to { opacity: 1; filter: blur(0); } }
 
 /* A pane shown again after being hidden replays this (display none to block restarts the animation). */
 .pane-swap { animation: jh-rise 200ms var(--ease-out) both; }
+/* Moving between Settings panes is something you do over and over, so they only fade, shorter, with no movement. */
+.settings-panes > .pane-swap { animation: jh-fade 130ms var(--ease-out) both; }
 
 /* Children arrive one after another, 30 to 40ms apart; only the first six are delayed so a long list never crawls. */
-.enter-stagger > * { animation: jh-rise 260ms var(--ease-out) both; }
-.enter-stagger > :nth-child(2) { animation-delay: 40ms; }
-.enter-stagger > :nth-child(3) { animation-delay: 80ms; }
-.enter-stagger > :nth-child(4) { animation-delay: 110ms; }
-.enter-stagger > :nth-child(5) { animation-delay: 140ms; }
-.enter-stagger > :nth-child(n+6) { animation-delay: 165ms; }
+.enter-stagger > * { animation: jh-rise 220ms var(--ease-out) both; }
+.enter-stagger > :nth-child(2) { animation-delay: 30ms; }
+.enter-stagger > :nth-child(3) { animation-delay: 60ms; }
+.enter-stagger > :nth-child(4) { animation-delay: 80ms; }
+.enter-stagger > :nth-child(5) { animation-delay: 100ms; }
+.enter-stagger > :nth-child(n+6) { animation-delay: 115ms; }
 
-.grow-x { transform-origin: left center; animation: jh-grow 300ms var(--ease-out) 120ms both; }
+.grow-x { transform-origin: left center; animation: jh-grow 260ms var(--ease-out) 80ms both; }
 .swap-in { animation: jh-swap 180ms var(--ease-out) both; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -454,32 +473,23 @@ button.say-hi-card:not(:disabled, .touch-none) {
 
 /*
  * Board card actions. With a mouse (md and up, fine pointer) the grip, details and archive buttons leave the title row
- * and wait in the card's top-right corner until the card is hovered or holds focus, so the title gets the full card width.
+ * and wait in a column down the card's right edge, in space the card always reserves (see JobCard), until the card is hovered or holds
+ * focus. The grip is hidden with a mouse because the whole card drags.
  * Everywhere else (phones, touch tablets) the cluster is `display: contents` and the buttons sit in the row,
  * because touch cannot hover. Opacity and transform only, 150ms ease-out; reduced motion keeps the fade and drops the movement.
  */
 .card-actions { display: contents; }
 @media (min-width: 768px) and (pointer: fine) {
   .card-actions {
-    position: absolute; top: 0.5rem; right: 0.5rem; z-index: 10;
-    display: flex; align-items: center; gap: 0.125rem; padding: 0.125rem;
-    border-radius: 999px;
-    background-color: color-mix(in srgb, var(--jh-surface) 92%, transparent);
-    box-shadow: 0 0 0 1px var(--jh-line), 0 1px 1px color-mix(in srgb, var(--jh-scrim-ink) 5%, transparent);
-    opacity: 0; transform: translateY(-3px);
+    position: absolute; top: 50%; right: 0.5rem; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; gap: 0.125rem;
+    opacity: 0; transform: translateY(-50%) translateX(3px);
     transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
     pointer-events: none;
   }
   .job-card:hover .card-actions,
-  .job-card:focus-within .card-actions { opacity: 1; transform: translateY(0); pointer-events: auto; }
-}
-.card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.125rem; margin-top: 0.375rem; }
-@media (min-width: 768px) and (pointer: fine) {
-  .card-foot {
-    position: absolute; inset-inline: 0.375rem; bottom: 0.3125rem; margin: 0; padding-top: 0.125rem; background: var(--jh-surface);
-    opacity: 0; pointer-events: none; transition: opacity 120ms var(--ease-out);
-  }
-  .job-card:hover .card-foot, .job-card:focus-within .card-foot { opacity: 1; pointer-events: auto; }
+  .job-card:focus-within .card-actions { opacity: 1; transform: translateY(-50%); pointer-events: auto; }
+  .card-actions > div { flex-direction: column; }
 }
 .job-card { position: relative; }
 /* The face of a Board card. Hover is a 1px rise plus a deeper hairline and shadow. The rise uses the `translate` property on the
@@ -492,7 +502,7 @@ button.say-hi-card:not(:disabled, .touch-none) {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .card-actions { transition-property: opacity; transform: none !important; }
+  .card-actions { transition-property: opacity; }
   .job-card { transition-property: box-shadow; }
   .job-card:hover { translate: none !important; }
 }
@@ -512,14 +522,14 @@ button.say-hi-card:not(:disabled, .touch-none) {
 }
 
 /*
- * Tab switch. The incoming view rises and fades once (opacity and a 6px translate, 200ms ease-out); nothing animates out.
- * `backwards` fill, so no transform is left on the wrapper afterwards (a resting transform would trap fixed children).
- * Reduced motion skips it. The wrapper is keyed by the tab, so a refetch or a list-to-detail move never replays it.
+ * Tab switch. Tabs change tens of times a day, so this is the quietest motion in the app: the incoming view fades from
+ * 35% to full over 140ms, ease-out. It never starts from nothing (the old view is already gone, so a blank frame reads as a
+ * flash) and it does not move, so the page never drifts while you are looking at it. Nothing animates out.
+ * `backwards` fill, so nothing is left on the wrapper afterwards. The wrapper is keyed by the tab, so a refetch or a
+ * list-to-detail move never replays it.
  */
-.tab-rise { animation: jh-rise 200ms var(--ease-out) backwards; }
-@media (prefers-reduced-motion: reduce) {
-  .tab-rise { animation: none; }
-}
+@keyframes jh-tab-in { from { opacity: 0.35; } to { opacity: 1; } }
+.tab-rise { animation: jh-tab-in 140ms var(--ease-out) backwards; }
 
 .skeleton {
   --sk-base: color-mix(in srgb, var(--jh-ink-muted) 20%, transparent);
@@ -675,8 +685,8 @@ button.filter-chip:not(:disabled, .touch-none) {
   box-shadow: 0 0 0 1px var(--jh-line);
 }
 .chat-starter:focus-visible { outline: 2px solid var(--jh-accent-ink); outline-offset: 2px; }
-.chat-list-head { padding: 0 0.625rem 0.25rem; font-size: 0.75rem; font-weight: 600; color: var(--jh-ink-muted); font-family: inherit; }
-.chat-list-row { display: block; width: 100%; min-height: 2.75rem; padding: 0.4375rem 0.625rem; border-radius: 0.75rem; text-align: left; }
+.chat-list-head { padding: 0 var(--jh-row-pad) 0.25rem; font-size: 0.75rem; font-weight: 600; color: var(--jh-ink-muted); font-family: inherit; }
+.chat-list-row { display: block; width: 100%; min-height: 2.75rem; padding: 0.4375rem var(--jh-row-pad); border-radius: 0.75rem; text-align: left; }
 .chat-list-pick { outline: none; transition: background-color 150ms var(--ease-out); }
 .chat-list-pick:focus-visible { box-shadow: inset 0 0 0 2px var(--jh-accent-ink); }
 .chat-list-pick:disabled { cursor: not-allowed; }
@@ -841,9 +851,8 @@ button.palette-option:not(:disabled, .touch-none) {
 .settings-hub .surface-card:not(.page-bar), .insights .surface-card:not(.page-bar) { background-color: transparent; }
 
 @media (min-width: 768px) {
-  .page-shell:not([data-tab="board"], [data-tab="outreach"], [data-tab="chat"]) main > :not(.page-title) { max-width: 60rem; margin-inline: auto; }
+  .page-shell:not([data-tab="board"], [data-tab="outreach"], [data-tab="chat"], [data-tab="insights"]) main > :not(.page-title) { max-width: 60rem; margin-inline: auto; }
   .page-shell[data-tab="settings"] main > :not(.page-title) { max-width: 42rem; }
-  .page-shell[data-tab="insights"] main > :not(.page-title) { max-width: 66rem; }
 }
 @media (max-width: 767px) {
   .page-title { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -878,6 +887,8 @@ textarea { resize: none; field-sizing: content; }
   .chat-open[data-empty="true"] > [data-chat-transition] { flex: 0 1 19rem; margin-top: auto; }
   .chat-open[data-empty="true"] > :last-child { margin-bottom: auto; }
   .chat-frame { grid-template-columns: 16rem minmax(0, 1fr); }
+  /* The rail's text starts on the gutter line and ends a divider's width before the rule (the blocks inside add 8px of their own). */
+  .chat-side { padding-inline: calc(var(--jh-gutter) - var(--jh-row-pad) - 0.5rem) calc(var(--jh-divider) - var(--jh-row-pad) - 0.5rem); }
 }
 @media (hover: hover) and (pointer: fine) {
   .chat-side .has-actions > .chat-list-pick { padding-right: 0.625rem; }
@@ -887,13 +898,11 @@ textarea { resize: none; field-sizing: content; }
 :root[data-theme="dark"] [data-heat-level="0"] { box-shadow: inset 0 0 0 1px var(--jh-line); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) [data-heat-level="0"] { box-shadow: inset 0 0 0 1px var(--jh-line); } }
 
-@media (min-width: 768px) and (pointer: fine) { .card-foot.card-foot-static { position: static; opacity: 1; pointer-events: auto; margin-top: 0.375rem; } }
 
 .settings-nav [data-segment-pill="segmented"] { border-radius: 0.625rem; background-color: color-mix(in srgb, var(--jh-ink) 9%, transparent) !important; box-shadow: none; }
 
 .chat-open .chat-col, .chat-open .chat-col ~ * { scrollbar-gutter: stable both-edges; }
-.chat-open > header { padding-inline: 1.5rem; }
-.card-foot { margin-inline: -0.375rem; }
+.chat-open > header { padding-inline: var(--jh-divider) var(--jh-gutter); }
 .settings-hub .empty-state { background: transparent; padding-block: 2.5rem; }
 .settings-hub .field:not(:has(.field-hint)) .field-control { grid-row: 1; }
 .settings-hub .field:has(input[type="number"]) { grid-template-columns: minmax(0, 1fr) 8rem; }
@@ -927,30 +936,29 @@ input.switch:checked::after { translate: 1rem 0; }
   .app-main { max-width: none; }
   .page-title:not(.ws-title) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .page-title.ws-title {
-    position: sticky; top: var(--jh-top); z-index: 20; display: flex; align-items: center; height: 3.25rem; margin: -1rem -2rem 1rem; padding-inline: 2rem;
+    position: sticky; top: var(--jh-top); z-index: 20; display: flex; align-items: center; height: 3.25rem; margin: calc(var(--jh-section) * -1) calc(var(--jh-gutter) * -1) var(--jh-section); padding-inline: var(--jh-gutter);
     font-size: 1rem; line-height: 1.5rem; background-color: var(--jh-canvas); border-bottom: 1px solid var(--jh-line);
   }
   .ws-title > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .page-shell[data-tab="chat"] main > div .chat-open > header { min-height: 3.5rem; padding-inline: 2rem; border-bottom: 1px solid var(--jh-line); }
+  .page-shell[data-tab="chat"] main > div .chat-open > header { min-height: 3.5rem; padding-inline: var(--jh-divider) var(--jh-gutter); border-bottom: 1px solid var(--jh-line); }
   main > :is(.detail-head, [data-detail]):first-of-type { padding-top: 0.25rem; }
 }
 .ws-title { gap: 1rem; }
 @media (min-width: 1024px) {
   .page-shell:not([data-tab="board"], [data-tab="outreach"], [data-tab="chat"]):has(.ws) main > :not(.page-title) { max-width: none; }
-  .page-shell:has(.ws, .outreach-split) .page-title { padding-inline: 0.75rem 2rem; }
-  .page-shell:has(.ws) .app-main { padding-bottom: 0; }
-  .ws { display: grid; grid-template-columns: 20rem minmax(0, 1fr); height: calc(100dvh - var(--jh-top) - 3.25rem); min-height: 30rem; margin: -1rem -2rem 0; }
+    .page-shell:has(.ws) .app-main { padding-bottom: 0; }
+  .ws { display: grid; grid-template-columns: 20rem minmax(0, 1fr); height: calc(100dvh - var(--jh-top) - 3.25rem); min-height: 30rem; margin: calc(var(--jh-section) * -1) calc(var(--jh-gutter) * -1) 0; }
   .ws-list, .ws-main, .ws-context { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-  .ws-list { border-right: 1px solid var(--jh-line); padding: 0 0.5rem 1rem; }
-  .ws-tools { position: sticky; top: 0; z-index: 1; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem 0.25rem 0.5rem; background: var(--jh-canvas); }
-  .ws-main { padding: 0 2rem 2rem; }
+  .ws-list { border-right: 1px solid var(--jh-line); padding: 0 var(--jh-row-pad) var(--jh-stack) calc(var(--jh-gutter) - var(--jh-row-pad)); }
+  .ws-tools { position: sticky; top: 0; z-index: 1; display: flex; flex-direction: column; gap: 0.5rem; padding: var(--jh-row-pad) 0 0.5rem; background: var(--jh-canvas); }
+  .ws-main { padding: 0 var(--jh-gutter) var(--jh-gutter) var(--jh-divider); }
   .ws-main > * { max-width: 64rem; margin-inline: auto; }
   .ws-main [data-back] { display: none; }
   .ws-main .detail-head { padding-top: 1.25rem; }
   .ws-context { display: none; }
 }
 @media (min-width: 1280px) {
-  .ws-context { display: flex; flex-direction: column; gap: 1rem; border-left: 1px solid var(--jh-line); padding: 1rem 0 1rem 1.25rem; }
+  .ws-context { display: flex; flex-direction: column; gap: 1rem; border-left: 1px solid var(--jh-line); padding: var(--jh-section) var(--jh-gutter) var(--jh-section) var(--jh-divider); }
   .ws-context dt { font-size: 0.8125rem; color: var(--jh-ink-muted); }
   .ws-context dd { color: var(--jh-ink); }
   .ws-context-open { align-self: flex-start; font-size: 0.875rem; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
@@ -959,22 +967,23 @@ input.switch:checked::after { translate: 1rem 0; }
 .ws-select { flex: 1; padding-inline: 0.5rem; }
 .ws-link { display: inline-flex; min-height: 2rem; align-items: center; justify-content: center; padding-inline: 0.5rem; font-size: 0.8125rem; font-weight: 500; color: var(--jh-ink-muted); }
 .ws-link:hover { color: var(--jh-ink); }
-.ws-row { display: flex; width: 100%; align-items: center; gap: 0.75rem; border-radius: 0.625rem; padding: 0.625rem 0.5rem; text-align: left; font-size: 0.875rem; color: var(--jh-ink); }
+.ws-row { display: flex; width: 100%; align-items: center; gap: 0.75rem; border-radius: 0.625rem; padding: 0.625rem var(--jh-row-pad); text-align: left; font-size: 0.875rem; color: var(--jh-ink); transition: background-color 120ms var(--ease-out); }
+.ws-list h2 { padding-inline: var(--jh-row-pad); }
 .ws-row:hover { background: var(--jh-surface-2); }
 .ws-row[aria-current="true"] { background: color-mix(in srgb, var(--jh-ink) 9%, transparent); }
 .ws-row b { font-weight: 500; }
 .ws-row small { font-size: 0.8125rem; color: var(--jh-ink-muted); }
-.ws-empty { padding: 2rem 0.75rem; text-align: center; font-size: 0.875rem; color: var(--jh-ink-muted); }
+.ws-empty { padding: 2rem var(--jh-row-pad); text-align: center; font-size: 0.875rem; color: var(--jh-ink-muted); }
 .ws-main .filter-bar > .contents > .relative { width: 22rem; }
 .ws-header-actions { display: flex; align-items: center; gap: 0.5rem; }
 @media (min-width: 1024px) {
   .page-shell:has(.ws-title) .app-main { padding-bottom: 0; }
   .ws { height: calc(100dvh - var(--jh-top) - 3.25rem); }
-  .page-shell:has(.ws-title) .outreach-split { height: calc(100dvh - var(--jh-top) - 3.25rem); margin: -1rem -2rem 0; border-top: 0; }
-  .page-shell:has(.ws-title) .outreach-split .outreach-list { padding-inline: 0.5rem; }
-  .page-shell:has(.ws-title) .page-stack > [aria-label="Notifications"] { margin-bottom: 0.5rem; }
+  .page-shell:has(.ws-title) .outreach-split { height: calc(100dvh - var(--jh-top) - 3.25rem); margin: calc(var(--jh-section) * -1) calc(var(--jh-gutter) * -1) 0; border-top: 0; }
+  .outreach-list { padding-inline: calc(var(--jh-gutter) - var(--jh-row-pad)) var(--jh-row-pad); }
+  [data-person-pane] { padding-inline: var(--jh-divider) var(--jh-gutter); }
 }
-@media (min-width: 1280px) { .outreach-split .ws-context { padding-inline: 1.25rem; min-height: 0; overflow-y: auto; align-self: stretch; } }
+@media (min-width: 1280px) { .outreach-split .ws-context { min-height: 0; overflow-y: auto; align-self: stretch; } }
 .ws-select { appearance: none; padding-right: 1.75rem; background-image: linear-gradient(45deg, transparent 50%, var(--jh-ink-muted) 50%), linear-gradient(135deg, var(--jh-ink-muted) 50%, transparent 50%); background-position: calc(100% - 0.875rem) 50%, calc(100% - 0.625rem) 50%; background-size: 0.25rem 0.25rem; background-repeat: no-repeat; }
 .ws-tools .ws-link { border-radius: 0.625rem; box-shadow: inset 0 0 0 1px var(--jh-line); min-height: 2.25rem; padding-inline: 0.75rem; }
 .outreach-pane [data-draft] button, .outreach-pane .filter-menu > summary { min-height: 2.25rem; }
@@ -987,7 +996,6 @@ input.switch:checked::after { translate: 1rem 0; }
 .ws-phone-switch #ws-actions:empty { display: none; }
 .ws-phone-switch #ws-actions .flex-1 { display: none; }
 .chat-open [role="log"] { scrollbar-gutter: stable both-edges; }
-.card-foot.card-foot-static { margin-inline: 0; flex-direction: column; align-items: flex-start; }
 @media (pointer: coarse) { .detail-head .filter-menu > summary { height: 2.75rem; } }
 .ws-phone-switch > [role="group"] > button { white-space: nowrap; padding-inline: 0.5rem; }
 .ws-row[aria-current="true"] :is([data-media], .chip), .outreach-list [aria-current="true"] [data-media] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--jh-ink) 16%, transparent); }
@@ -998,7 +1006,6 @@ input.switch:checked::after { translate: 1rem 0; }
 }
 @media (max-width: 767px) { .detail-head .filter-menu { align-self: center; } .detail-head .filter-menu > summary { height: 2.75rem; } }
 
-@media (min-width: 768px) { .page-shell[data-tab="insights"] .page-stack { --jh-stack: 0.75rem; } }
 
 
 @media (min-width: 768px) {
@@ -1006,18 +1013,17 @@ input.switch:checked::after { translate: 1rem 0; }
   .page-shell[data-tab="chat"] .chat-frame { height: calc(100dvh - var(--chat-top, var(--jh-top))); }
 }
 
-@media (min-width: 1024px) and (max-width: 1279px) { .page-shell[data-tab="outreach"] [data-person-pane] { padding-right: 2rem; } }
 .settings-hub .field .field-control:has(input[type="number"]) { justify-self: end; width: 11rem; }
 .settings-hub .field .field-control:has(input[type="number"]):not(:has(span)) input { padding-inline: 0.75rem; text-align: center; }
 
-.ws-pager { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding: 0.375rem 0.25rem; border-top: 1px solid var(--jh-line); background: var(--jh-canvas); font-size: 0.8125rem; color: var(--jh-ink-muted); }
+.ws-pager { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding: 0.375rem var(--jh-row-pad); border-top: 1px solid var(--jh-line); background: var(--jh-canvas); font-size: 0.8125rem; color: var(--jh-ink-muted); }
 @media (min-width: 1024px) {
   .ws-list { display: flex; flex-direction: column; }
   .ws-list > * { flex: none; }
   .ws-list:has(.ws-pager) { padding-bottom: 0; }
   .settings-hub.ws { grid-template-columns: 16rem minmax(0, 1fr); height: calc(100dvh - var(--jh-top)); }
-  .settings-hub.ws .ws-main { padding-inline: 3rem; }
+  .settings-hub.ws .ws-main { padding-inline: var(--jh-divider) var(--jh-gutter); }
   .settings-hub.ws .ws-main > * { max-width: 42rem; margin-inline: 0; }
-  .settings-hub.ws .settings-panes { padding-top: 1rem; }
-  .settings-title { padding-top: 1.5rem; font-size: 1.375rem; font-weight: 600; line-height: 1.75rem; color: var(--jh-ink); }
+  .settings-hub.ws .settings-panes { padding-top: var(--jh-stack); }
+  .settings-title { padding-top: var(--jh-section); font-size: 1.375rem; font-weight: 600; line-height: 1.75rem; color: var(--jh-ink); }
 }

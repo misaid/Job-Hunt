@@ -269,7 +269,7 @@ export default function Shell({ tab, onTab, needCount, generatedAt, onRefresh, r
     <div data-tab={tab} data-immersive={immersive ? 'true' : undefined} className={`page-shell${immersive ? ' chat-immersive' : ''}`}>
       <a href="#main" onClick={(event) => { event.preventDefault(); document.getElementById('main')?.focus(); }} className="sr-only rounded-xl bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50">Skip to content</a>
       <header className="app-side">
-        <div className="flex min-w-0 items-center gap-2.5 px-2.5 max-md:px-0">
+        <div className="flex min-w-0 items-center gap-2.5 px-2 max-md:px-0">
           <BrandTile className="block h-7 w-7 shrink-0 rounded-lg max-md:hidden" />
           <span className="truncate text-[15px] font-semibold tracking-tight text-ink max-md:hidden">{brand}</span>
           {isPhone ? <span aria-hidden="true" data-phone-title className="truncate text-base font-semibold tracking-tight text-ink">{title}</span> : null}

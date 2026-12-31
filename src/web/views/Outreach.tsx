@@ -16,7 +16,6 @@ import { Media } from '@/components/Media';
 import { PersonContext } from '@/components/PersonContext';
 import { FitRing, RowAvatar } from '@/components/FitRing';
 import { Button } from '@/components/ui/button';
-import NotificationsStrip from '@/components/NotificationsStrip';
 import { Toast, type ToastMessage } from '@/components/Toast';
 import { backLabel, bubbles, conversation, currentDraft, isTypingTarget, nextAfter, orderFirstMessageVariants, peopleFromRungs, queueFromRungs, SNOOZE_CHOICES, stepId, triageAction, triageProgress, type Conversation, type DirectoryEntry, type DirectorySort, type QueueGroup } from '@/lib/outreach';
 import { formatAge } from '@/lib/format';
@@ -276,7 +275,6 @@ export default function Outreach({ payload, onOpenPerson, onSent, onRefresh, ini
 
   return (
     <div className="page-stack">
-      <NotificationsStrip />
       {phone ? (
         inHeader(<PhoneToolbar insideWorkspace={insideWorkspace} mode={mode} onMode={setMode} count={directory.length} checking={checking} readonly={checksReadonly} busyLabel={browserBusy} sending={sending} onCheck={(kind) => { void runCheck(kind); }} />)
       ) : inHeader(
@@ -475,7 +473,7 @@ function AllDirectory({ rows, currentId, search, onSearch, sort, onSort, onPick,
               aria-label={`Open conversation with ${row.title}`}
               aria-current={currentId === row.personId ? 'true' : undefined}
               onClick={() => onPick(row.personId)}
-              className={`pick-row block w-full rounded-xl px-2.5 py-2 text-left ${currentId === row.personId ? 'bg-accent' : 'hover:bg-surface-2'}`}
+              className={`pick-row block w-full rounded-xl px-(--jh-row-pad) py-2 text-left ${currentId === row.personId ? 'bg-accent' : 'hover:bg-surface-2'}`}
             >
               <b className="block truncate text-sm text-ink">{row.title}</b>
               <small className="block truncate text-xs text-ink-muted">{row.subtitle}</small>
@@ -504,7 +502,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
       <div ref={strip} className="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] lg:block lg:space-y-3 lg:overflow-visible lg:pb-0 [&::-webkit-scrollbar]:hidden">
         {groups.map((group) => (
           <div key={group.id} className="flex shrink-0 flex-col lg:block">
-            <div className="mb-1.5 flex items-center justify-between gap-2 px-2 pt-1 text-sm font-medium text-ink"><span>{group.label}</span><span className="rounded-full bg-surface-2 px-2 text-xs font-semibold leading-5 tabular-nums text-ink-muted">{group.entries.length}</span></div>
+            <div className="mb-1.5 flex items-center justify-between gap-2 px-(--jh-row-pad) pt-1 text-sm font-medium text-ink"><span>{group.label}</span><span className="rounded-full bg-surface-2 px-2 text-xs font-semibold leading-5 tabular-nums text-ink-muted">{group.entries.length}</span></div>
             <div className="flex gap-1.5 lg:block">
               <AnimatePresence initial={false}>
                 {group.entries.map((entry) => {
@@ -519,7 +517,7 @@ function Queue({ groups, currentId, onPick, disabled, snoozed, onWake }: { group
                         disabled={disabled}
                         title={disabled ? 'Wait for the send to finish' : undefined}
                         onClick={() => onPick(entry.personId)}
-                        className={`pick-row block h-full w-full rounded-xl px-2.5 py-2.5 text-left ${on ? 'bg-accent' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
+                        className={`pick-row block h-full w-full rounded-xl px-(--jh-row-pad) py-2.5 text-left ${on ? 'bg-accent' : 'bg-surface-2/60 hover:bg-surface-2 lg:bg-transparent lg:hover:bg-surface-2'}`}
                       >
                         <span className="flex items-center gap-2.5">
                           <RowAvatar score={entry.score ?? null} mediaKey={entry.mediaKey} label={entry.title} />

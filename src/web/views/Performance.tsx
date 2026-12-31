@@ -25,7 +25,7 @@ export default function Performance({ payload, groupBy, onGroupBy }: Performance
   const shown = groups.groupBy;
 
   return (
-    <div className="space-y-3">
+    <div className="page-stack">
       <Panel title="Funnel" icon={Target}>
         {funnel.length === 0 ? (
           <p className="empty text-xs text-muted-foreground">No funnel yet.</p>

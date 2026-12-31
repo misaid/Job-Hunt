@@ -151,7 +151,7 @@ export default function Insights(props: InsightsProps) {
 
   return (
     <div className="page-stack">
-      <div className="enter-stagger grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+      <div className="enter-stagger grid grid-cols-2 gap-(--jh-stack) md:grid-cols-3 lg:grid-cols-5">
         <NeedYouKpi count={needYou} queued={queued} rows={payload.attention} />
         <Kpi id="sent" label="People contacted" icon={Send} value={totals.sent} format={formatCount} sub={discovered > 0 ? `of ${formatCount(discovered)} found` : undefined} />
         <Kpi
@@ -168,7 +168,7 @@ export default function Insights(props: InsightsProps) {
         <Kpi id="applied" label="Applications" icon={Briefcase} value={applied} format={formatCount} sub={`${formatCount(pastApplied)} past applied`} className="max-md:col-span-2" />
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-(--jh-stack) lg:grid-cols-2">
         <Panel title="Send-time heatmap" icon={CalendarClock} className="flex flex-col">
           <Heatmap columns={payload.heatmap.weeks} rows={payload.heatmap.rows} max={payload.heatmap.max} unit="sends" empty="No sends yet." />
         </Panel>
@@ -177,7 +177,7 @@ export default function Insights(props: InsightsProps) {
         </Panel>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-(--jh-stack) lg:grid-cols-2">
         <Panel title="Job pipeline" icon={Columns3}>
           {inPipeline === 0 ? <p className="empty text-sm text-ink-muted">No applications yet. Add one on the Board.</p> : (
           <ul className="space-y-2">
