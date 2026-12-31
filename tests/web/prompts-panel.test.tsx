@@ -37,33 +37,34 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const box = (title: string) => screen.getByRole('textbox', { name: title }) as HTMLTextAreaElement;
-const open = (title: string) => fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${title}`) }));
+const card = (title: string) => within(screen.getByRole('region', { name: title }));
 const loaded = async () => { await screen.findByRole('textbox', { name: 'Writing style' }); };
 
 describe('PromptsPanel', () => {
-  it('lists the prompts, shows the first, and marks only customized ones', async () => {
+  it('lays every prompt out open on the page, and marks only customized ones', async () => {
     server[1]!.text = 'Reply in a sentence.'; server[1]!.customized = true;
     render(<PromptsPanel />);
     await loaded();
-    for (const title of ['Writing style', 'Reply draft', 'First message']) expect(screen.getByRole('button', { name: new RegExp(`^${title}`) })).toBeTruthy();
-    expect(within(screen.getByRole('button', { name: /^Reply draft/ })).getByText('Customized')).toBeTruthy();
-    expect(within(screen.getByRole('button', { name: /^Writing style/ })).queryByText('Customized')).toBeNull();
+    for (const title of ['Writing style', 'Reply draft', 'First message']) expect(screen.getByRole('heading', { name: new RegExp(`^${title}`) })).toBeTruthy();
+    expect(card('Reply draft').getByText('Customized')).toBeTruthy();
+    expect(card('Writing style').queryByText('Customized')).toBeNull();
     expect(box('Writing style').value).toBe('Keep it short.');
   });
 
   it('typing enables Save and updates the count; Save sends a PUT and says Saved', async () => {
     render(<PromptsPanel />);
     await loaded();
-    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    const save = card('Writing style').getByRole('button', { name: 'Save' }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
+    expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(3);
     fireEvent.change(box('Writing style'), { target: { value: 'No lists.' } });
     expect(save.disabled).toBe(false);
     expect(screen.getByText('9 / 4000')).toBeTruthy();
     fireEvent.click(save);
     expect((await screen.findByRole('status')).textContent).toContain('Saved');
     expect(calls.find((c) => c.method === 'PUT')).toEqual({ method: 'PUT', path: '/api/prompts/style', body: { text: 'No lists.' } });
-    expect(within(screen.getByRole('button', { name: /^Writing style/ })).getByText('Customized')).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(card('Writing style').getByText('Customized')).toBeTruthy();
+    expect((card('Writing style').getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('a server refusal shows in an alert and keeps what was typed', async () => {
@@ -71,7 +72,7 @@ describe('PromptsPanel', () => {
     await loaded();
     failNextPut = 'A prompt can be at most 4000 characters';
     fireEvent.change(box('Writing style'), { target: { value: 'Something.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(card('Writing style').getByRole('button', { name: 'Save' }));
     expect((await screen.findByRole('alert')).textContent).toContain('at most 4000');
     expect(box('Writing style').value).toBe('Something.');
   });
@@ -80,9 +81,9 @@ describe('PromptsPanel', () => {
     render(<PromptsPanel />);
     await loaded();
     fireEvent.change(box('Writing style'), { target: { value: '   ' } });
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((card('Writing style').getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(box('Writing style'), { target: { value: 'x'.repeat(4001) } });
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((card('Writing style').getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('4001 / 4000')).toBeTruthy();
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
@@ -90,7 +91,7 @@ describe('PromptsPanel', () => {
   it('Reset to default is not offered for an untouched default prompt', async () => {
     render(<PromptsPanel />);
     await loaded();
-    expect(screen.queryByRole('button', { name: 'Reset to default' })).toBeNull();
+    expect(card('Writing style').queryByRole('button', { name: 'Reset to default' })).toBeNull();
   });
 
   it('Reset to default appears for a customized prompt, resets in one click with no dialog, and Undo puts the edit back', async () => {
@@ -98,40 +99,42 @@ describe('PromptsPanel', () => {
     render(<PromptsPanel />);
     await loaded();
     expect(box('Writing style').value).toBe('No lists.');
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    fireEvent.click(card('Writing style').getByRole('button', { name: 'Reset to default' }));
     await waitFor(() => expect(box('Writing style').value).toBe('Keep it short.'));
     expect(calls.filter((c) => c.method === 'DELETE')).toEqual([{ method: 'DELETE', path: '/api/prompts/style' }]);
-    expect(within(screen.getByRole('button', { name: /^Writing style/ })).queryByText('Customized')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Reset to default' })).toBeNull();
+    expect(card('Writing style').queryByText('Customized')).toBeNull();
+    expect(card('Writing style').queryByRole('button', { name: 'Reset to default' })).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(box('Writing style').value).toBe('No lists.'));
     expect(calls.filter((c) => c.method === 'PUT').pop()).toEqual({ method: 'PUT', path: '/api/prompts/style', body: { text: 'No lists.' } });
-    expect(screen.getByRole('button', { name: 'Reset to default' })).toBeTruthy();
+    expect(card('Writing style').getByRole('button', { name: 'Reset to default' })).toBeTruthy();
   });
 
   it('resetting an unsaved edit just restores the default text, with no request', async () => {
     render(<PromptsPanel />);
     await loaded();
     fireEvent.change(box('Writing style'), { target: { value: 'half typed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    fireEvent.click(card('Writing style').getByRole('button', { name: 'Reset to default' }));
     expect(box('Writing style').value).toBe('Keep it short.');
     expect(calls.some((c) => c.method === 'DELETE' || c.method === 'PUT')).toBe(false);
   });
 
-  it('keeps unsaved text for each prompt when you switch away and back', async () => {
+  it('keeps each prompt\'s draft separate, and saving one leaves the others alone', async () => {
     render(<PromptsPanel />);
     await loaded();
     fireEvent.change(box('Writing style'), { target: { value: 'my draft' } });
-    open('Reply draft');
-    expect(box('Reply draft').value).toBe('Answer what they said.');
-    open('Writing style');
-    expect(box('Writing style').value).toBe('my draft');
+    fireEvent.change(box('Reply draft'), { target: { value: 'another draft' } });
+    fireEvent.click(card('Writing style').getByRole('button', { name: 'Save' }));
+    await screen.findByRole('status');
+    expect(box('Reply draft').value).toBe('another draft');
+    expect((card('Reply draft').getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
   });
 
   it('shows what the code adds, read-only and collapsed until opened', async () => {
     render(<PromptsPanel />);
     await loaded();
-    const details = screen.getByText('Added automatically').closest('details') as HTMLDetailsElement;
+    const details = screen.getAllByText('Added automatically')[0]!.closest('details') as HTMLDetailsElement;
     expect(details.open).toBe(false);
     expect(within(details).getByText('Locked parts of Writing style.')).toBeTruthy();
     expect(within(details).queryByRole('textbox')).toBeNull();
@@ -143,7 +146,7 @@ describe('PromptsPanel reset and undo never lose typing', () => {
     server[0]!.text = 'No lists.'; server[0]!.customized = true;
     render(<PromptsPanel />);
     await loaded();
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    fireEvent.click(card('Writing style').getByRole('button', { name: 'Reset to default' }));
     await screen.findByRole('button', { name: 'Undo' });
     fireEvent.change(box('Writing style'), { target: { value: 'A brand new version' } });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
@@ -154,10 +157,10 @@ describe('PromptsPanel reset and undo never lose typing', () => {
     server[0]!.text = 'No lists.'; server[0]!.customized = true;
     render(<PromptsPanel />);
     await loaded();
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    fireEvent.click(card('Writing style').getByRole('button', { name: 'Reset to default' }));
     await screen.findByRole('button', { name: 'Undo' });
     fireEvent.change(box('Writing style'), { target: { value: 'Newer text' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(card('Writing style').getByRole('button', { name: 'Save' }));
     await screen.findByRole('status');
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
     expect(server[0]!.text).toBe('Newer text');
@@ -168,7 +171,7 @@ describe('PromptsPanel reset and undo never lose typing', () => {
     render(<PromptsPanel />);
     await loaded();
     fireEvent.change(box('Writing style'), { target: { value: 'Typed on top, not saved' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    fireEvent.click(card('Writing style').getByRole('button', { name: 'Reset to default' }));
     await waitFor(() => expect(box('Writing style').value).toBe('Keep it short.'));
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(server[0]!.text).toBe('Saved edit.'));
@@ -179,7 +182,7 @@ describe('PromptsPanel reset and undo never lose typing', () => {
     render(<PromptsPanel />);
     await loaded();
     fireEvent.change(box('Writing style'), { target: { value: 'half typed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Reset to default' }));
+    fireEvent.click(card('Writing style').getByRole('button', { name: 'Reset to default' }));
     expect(box('Writing style').value).toBe('Keep it short.');
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(box('Writing style').value).toBe('half typed'));

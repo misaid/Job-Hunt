@@ -94,10 +94,7 @@ export default function AppearanceCard() {
                         id={`preset-variant-${p.id}`}
                         data-variant-slot=""
                         data-variant={variant ?? undefined}
-                        className={cn(
-                          'justify-self-start text-xs font-medium uppercase leading-none tracking-[0.16em] text-ink-muted',
-                          variant === null && 'invisible',
-                        )}
+                        className="sr-only"
                       >
                         {variant ?? 'Dark'}
                       </span>
