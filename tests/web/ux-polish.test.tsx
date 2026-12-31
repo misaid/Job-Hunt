@@ -181,36 +181,17 @@ describe('Board stage ageing', () => {
     contacted: 0, accepted: 0, replied: 0, stageAt: new Date(NOW.getTime() - days * 86_400_000).toISOString(), ...over,
   });
 
-  it('shows the age on every card but offers Nudge and Mark rejected only once it has gone quiet', () => {
-    render(<Board payload={{ jobs: [aged('a', 12), aged('b', 2)] } as JobsPayload} onOpenJob={() => {}} onNudge={() => true} now={NOW} />);
+  it('shows the age on every card', () => {
+    render(<Board payload={{ jobs: [aged('a', 12), aged('b', 2)] } as JobsPayload} onOpenJob={() => {}} now={NOW} />);
     expect(screen.getByText('12 days, no reply')).toBeTruthy();
     expect(screen.getByText('2 days, no reply')).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: 'Nudge a contact' })).toHaveLength(1);
-    // Every card has the icon button; only the stale one also has the text link (named differently so the two never share a name).
     expect(screen.getAllByRole('button', { name: /^Mark .* rejected$/ })).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: /^Mark rejected, / })).toHaveLength(1);
-  });
-
-  it('Nudge hands the job to the app and makes no request', () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
-    const open = vi.fn(() => true);
-    render(<Board payload={{ jobs: [aged('a', 12)] } as JobsPayload} onOpenJob={() => {}} onNudge={open} now={NOW} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Nudge a contact' }));
-    expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', company: 'Acme' }));
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('Nudge with nobody at the company stays on the card and says so', async () => {
-    render(<Board payload={{ jobs: [aged('a', 12, { company: 'Hooli' })] } as JobsPayload} onOpenJob={() => {}} onNudge={() => false} now={NOW} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Nudge a contact' }));
-    expect(await screen.findByText('No contacts at Hooli. Ask your assistant to find people.')).toBeTruthy();
-    expect(screen.getByText('Role a')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Nudge a contact' })).toBeNull();
   });
 
   it('moves focus to the next card after Mark rejected, and to the restored card after Undo', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
-    render(<Board payload={{ jobs: [aged('a', 12), aged('b', 2)] } as JobsPayload} onOpenJob={() => {}} onNudge={() => true} now={NOW} />);
+    render(<Board payload={{ jobs: [aged('a', 12), aged('b', 2)] } as JobsPayload} onOpenJob={() => {}} now={NOW} />);
     fireEvent.click(screen.getByRole('button', { name: 'Mark Role a rejected' }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Details for Role b' })));
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
@@ -220,7 +201,7 @@ describe('Board stage ageing', () => {
   it('Mark rejected moves the card off the board and offers Undo back to Applied', async () => {
     const posts: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => { posts.push(`${init?.method} ${url} ${String(init?.body)}`); return new Response('{}', { status: 200 }); }));
-    render(<Board payload={{ jobs: [aged('a', 12)] } as JobsPayload} onOpenJob={() => {}} onNudge={() => true} now={NOW} />);
+    render(<Board payload={{ jobs: [aged('a', 12)] } as JobsPayload} onOpenJob={() => {}} now={NOW} />);
     fireEvent.click(screen.getByRole('button', { name: 'Mark Role a rejected' }));
     expect(await screen.findByText('Role a marked rejected')).toBeTruthy();
     expect(posts[0]).toBe('POST /api/job/a/status {"status":"rejected"}');

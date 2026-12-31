@@ -33,3 +33,16 @@ function subscribeWide(onChange: () => void): () => void {
 export function useIsWide(): boolean {
   return useSyncExternalStore(subscribeWide, () => wideQuery()?.matches ?? false, getServerSnapshot);
 }
+
+const FINE_QUERY = '(pointer: fine)';
+const fineQuery = (): MediaQueryList | null => (typeof window === 'undefined' || typeof window.matchMedia !== 'function' ? null : window.matchMedia(FINE_QUERY));
+function subscribeFine(onChange: () => void): () => void {
+  const media = fineQuery();
+  if (media === null || typeof media.addEventListener !== 'function') return () => {};
+  media.addEventListener('change', onChange);
+  return () => media.removeEventListener('change', onChange);
+}
+/** A mouse or trackpad is the main pointer, so a whole card can be a drag handle without stealing a finger's scroll. */
+export function useIsFinePointer(): boolean {
+  return useSyncExternalStore(subscribeFine, () => fineQuery()?.matches ?? false, getServerSnapshot);
+}

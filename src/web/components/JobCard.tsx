@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react';
 import { motion, useDragControls } from 'motion/react';
-import { ArrowRight, Clock, Ellipsis, GripVertical, Info, ThumbsDown, X } from 'lucide-react';
+import { Clock, Ellipsis, GripVertical, Info, ThumbsDown, X } from 'lucide-react';
 import { BottomSheet, SheetAction } from '@/components/BottomSheet';
 import { Media } from '@/components/Media';
 import { Tip } from '@/components/ui/tooltip';
 import { dropTarget, fitTone, nextStage, stageAge, STAGES, type BoardStage } from '@/lib/board';
-import { useIsPhone } from '@/lib/media';
+import { useIsFinePointer, useIsPhone } from '@/lib/media';
 import type { JobPayload } from '../../shared/api-contract';
 
 type Tone = ReturnType<typeof fitTone>;
@@ -35,41 +35,45 @@ export interface JobCardProps {
   onAdvance: (id: string) => void;
   onDrop: (id: string, stage: BoardStage) => void;
   onHover: (stage: BoardStage | null) => void;
-  onNudge?: (job: JobPayload) => void;
   onReject?: (id: string) => void;
   now?: Date;
 }
 
-export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, onNudge, onReject, now }: JobCardProps) {
+export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, onReject, now }: JobCardProps) {
   const phone = useIsPhone();
+  const fine = useIsFinePointer();
   const full = stageAge(job, now ?? new Date());
   const age = full === null ? null : { ...full, text: full.text.replace(/^[^·]+· /, '') };
   const next = nextStage(job.status);
   const nextName = STAGES.find((stage) => stage.id === next)?.name;
   const tone = fitTone(job.fit);
   const stop = { onPointerDown: (event: React.PointerEvent) => event.stopPropagation() };
-  // Only the grip starts a drag, so a finger that lands elsewhere on the card scrolls the page instead of being captured.
+  // With a mouse any part of the card starts a drag. On touch only the grip does, so a finger that lands elsewhere scrolls the page instead of being captured.
   const controls = useDragControls();
   // The grip's tooltip is held shut from the press until the drag ends, so it never rides along with the card.
   const [gripTip, setGripTip] = useState(false);
   const dragging = useRef(false);
+  // A drag that ends over the card would otherwise be read as a click and open the job.
+  const moved = useRef(false);
   const [lifted, setLifted] = useState(false);
   return (
     <motion.div
       layout
       layoutId={`job-${job.id}`}
       drag
-      dragListener={false}
+      dragListener={fine}
       dragControls={controls}
       dragSnapToOrigin
       dragMomentum={false}
       dragElastic={0.12}
       whileDrag={{ scale: 1.04, zIndex: 60, cursor: 'grabbing' }}
+      onDragStart={() => { moved.current = true; dragging.current = true; setLifted(true); setGripTip(false); }}
       onDrag={(_, info) => onHover(stageAt(info.point, job.status))}
       onDragEnd={(_, info) => {
         const stage = stageAt(info.point, job.status);
         dragging.current = false;
         setLifted(false);
+        window.setTimeout(() => { moved.current = false; }, 60);
         onHover(null);
         if (stage !== null) onDrop(job.id, stage);
       }}
@@ -81,24 +85,22 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
     >
       {/* Motion owns this element's transform while it drags, so the hover rise lives on the face inside it. */}
       {phone ? (
-        <PhoneJobFace job={job} tone={tone} age={age} nextName={next === null ? undefined : nextName} onOpenJob={onOpenJob} onClear={onClear} onReject={onReject} onNudge={onNudge} onAdvance={onAdvance} />
+        <PhoneJobFace job={job} tone={tone} age={age} nextName={next === null ? undefined : nextName} onOpenJob={onOpenJob} onClear={onClear} onReject={onReject} onAdvance={onAdvance} />
       ) : (
       <div
         data-lifting={lifted}
-        onClick={(event) => { if (!(event.target as HTMLElement).closest('button, a')) onOpenJob(job.id); }}
-        className="job-card cursor-pointer rounded-xl bg-surface p-3.5 shadow-[0_0_0_1px_var(--jh-line)] data-[lifting=true]:shadow-[0_0_0_1px_var(--jh-line),0_10px_20px_-14px_var(--jh-scrim)]!"
+        onClick={(event) => { if (!moved.current && !(event.target as HTMLElement).closest('button, a')) onOpenJob(job.id); }}
+        className="job-card cursor-pointer select-none rounded-xl bg-surface p-3.5 md:pointer-fine:pr-11 shadow-[0_0_0_1px_var(--jh-line)] data-[lifting=true]:shadow-[0_0_0_1px_var(--jh-line),0_10px_20px_-14px_var(--jh-scrim)]!"
       >
-      <div className="flex items-start gap-2">
+      <div className="flex items-start gap-3">
         <div className="card-actions">
           <Tip label="Drag to move" open={gripTip} onOpenChange={(open) => setGripTip(open && !dragging.current)}>
             <button
               type="button"
               aria-label={`Drag ${job.title} to another stage`}
               data-drag-handle
-              className="order-first -ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded max-md:hidden pointer-coarse:h-11 pointer-coarse:w-9 pointer-fine:ml-0 pointer-fine:mt-0 pointer-fine:rounded-full pointer-fine:h-6 pointer-fine:w-6 text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
-              onPointerDown={(event) => { event.preventDefault(); dragging.current = true; setLifted(true); setGripTip(false); controls.start(event); }}
-              onPointerUp={() => { dragging.current = false; setLifted(false); }}
-              onPointerCancel={() => { dragging.current = false; setLifted(false); }}
+              className="order-first -ml-1 mt-0.5 h-6 w-5 shrink-0 cursor-grab touch-none rounded max-md:hidden pointer-coarse:h-11 pointer-coarse:w-9 pointer-fine:hidden text-ink-muted hover:bg-surface-2 hover:text-ink active:cursor-grabbing"
+              onPointerDown={(event) => { if (fine) return; event.preventDefault(); controls.start(event); }}
             >
               <GripVertical className="mx-auto h-4 w-4" aria-hidden="true" />
             </button>
@@ -143,12 +145,10 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
             </Tip>
           </div>
         </div>
+        <Media kind="company" mediaKey={job.mediaKey} label={job.company} className="h-10 w-10 rounded-xl ring-1 ring-line [&_.monogram]:text-sm" />
         <div className="min-w-0 flex-1">
-          <div className="mb-1.5 flex items-center gap-2">
-            <Media kind="company" mediaKey={job.mediaKey} label={job.company} className="h-5 w-5 rounded-md ring-1 ring-line" />
-            <small className="min-w-0 flex-1 break-words text-xs leading-4 text-ink-muted">{job.company}{job.location === '' ? '' : ` · ${job.location}`}</small>
-          </div>
-          <b className="block break-words text-[15px] font-medium leading-5 text-ink">{job.title}</b>
+          <small className="block break-words text-xs leading-4 text-ink-muted">{job.company}{job.location === '' ? '' : ` · ${job.location}`}</small>
+          <b className="mt-0.5 block break-words text-[15px] font-medium leading-5 text-ink">{job.title}</b>
         </div>
       </div>
       <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -160,27 +160,6 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
           </p>
         ) : <p className="min-w-0 text-xs text-ink-muted">{age.text}</p>}
       </div>
-      {next === null && age?.stale !== true ? null : (
-      <div className={age?.stale === true ? 'card-foot card-foot-static' : 'card-foot'}>
-        {age?.stale !== true ? null : (
-          <>
-            {onNudge === undefined ? null : <button type="button" className="inline-flex min-h-8 items-center rounded-lg px-2.5 text-xs font-medium text-ink shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-surface-2 pointer-coarse:min-h-11" onClick={() => onNudge(job)} {...stop}>Nudge a contact</button>}
-            {onReject === undefined ? null : <button type="button" className="inline-flex min-h-7 items-center rounded-md px-1.5 text-xs text-ink-muted hover:bg-surface-2 pointer-coarse:min-h-11 pointer-fine:hidden" aria-label={`Mark rejected, ${job.title}`} onClick={() => onReject(job.id)} {...stop}>Mark rejected</button>}
-          </>
-        )}
-        {next === null ? null : (
-          <button
-            type="button"
-            className={`${age?.stale === true ? 'pointer-fine:-ml-1.5 ' : ''}group/move inline-flex min-h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-ink hover:bg-surface-2 pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:w-full pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:bg-surface-2`}
-            onClick={() => onAdvance(job.id)}
-            {...stop}
-          >
-            Move to {nextName}
-            <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 ease-out group-hover/move:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
-          </button>
-        )}
-      </div>
-      )}
       </div>
       )}
     </motion.div>
@@ -189,9 +168,9 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
 
 type Age = ReturnType<typeof stageAge>;
 
-function PhoneJobFace({ job, tone, age, nextName, onOpenJob, onClear, onReject, onNudge, onAdvance }: {
+function PhoneJobFace({ job, tone, age, nextName, onOpenJob, onClear, onReject, onAdvance }: {
   job: JobPayload; tone: Tone; age: Age; nextName: string | undefined;
-  onOpenJob: (id: string) => void; onClear: (id: string) => void; onReject: ((id: string) => void) | undefined; onNudge: ((job: JobPayload) => void) | undefined; onAdvance: (id: string) => void;
+  onOpenJob: (id: string) => void; onClear: (id: string) => void; onReject: ((id: string) => void) | undefined; onAdvance: (id: string) => void;
 }) {
   const [menu, setMenu] = useState(false);
   const place = `${job.company}${job.location === '' ? '' : ` · ${job.location}`}`;
@@ -212,14 +191,6 @@ function PhoneJobFace({ job, tone, age, nextName, onOpenJob, onClear, onReject, 
         {age === null ? null : age.stale ? (
           <span className={`${PILL} ${FIT_PILL.sun}`}><Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{age.text}</span>
         ) : <span className="truncate text-xs text-ink-muted">{age.text}</span>}
-        <span className="flex-1" />
-        {age?.stale === true && onNudge !== undefined ? <button type="button" className="inline-flex min-h-11 shrink-0 items-center px-2 text-xs font-medium text-accent-foreground" onClick={() => onNudge(job)}>Nudge</button> : null}
-        {nextName === undefined || age?.stale !== true ? null : (
-          <button type="button" className="inline-flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-sm font-medium text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-accent" onClick={() => onAdvance(job.id)}>
-            Move to {nextName}
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        )}
       </div>
       <BottomSheet open={menu} onClose={() => setMenu(false)} label={`Actions for ${job.title}`} title={job.title}>
         <div className="space-y-1 pb-1">

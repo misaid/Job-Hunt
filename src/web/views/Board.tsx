@@ -17,7 +17,6 @@ import type { JobPayload, JobsPayload } from '../../shared/api-contract';
 export interface BoardProps {
   payload: JobsPayload;
   onOpenJob: (id: string) => void;
-  onNudge?: (job: JobPayload) => boolean;
   now?: Date;
 }
 
@@ -59,7 +58,7 @@ function ViewSwitch({ value, onChange }: { value: 'board' | 'list'; onChange: (n
   );
 }
 
-export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) {
+export default function Board({ payload, onOpenJob, now }: BoardProps) {
   const [jobs, setJobs] = useState<JobPayload[]>(payload.jobs);
   useEffect(() => { setJobs(payload.jobs); }, [payload]);
   const phone = useIsPhone();
@@ -147,13 +146,6 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
     }
   }, [say, sayError]);
 
-  const nudge = (job: JobPayload): void => {
-    if (onNudge === undefined || onNudge(job)) return;
-    say(job.contacted > 0
-      ? `Nobody at ${job.company} is waiting on you.`
-      : `No contacts at ${job.company}. Ask your assistant to find people.`);
-  };
-
   const advance = (id: string): void => {
     const job = jobs.find((candidate) => candidate.id === id);
     const next = job === undefined ? null : nextStage(job.status);
@@ -203,7 +195,7 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
               transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
             >
               {mode === 'board'
-                ? <Columns jobs={visible} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} onReject={(id) => { void reject(id); }} {...(onNudge === undefined ? {} : { onNudge: nudge })} {...(now === undefined ? {} : { now })} />
+                ? <Columns jobs={visible} onOpenJob={onOpenJob} onClear={(id) => { void setStage(id, 'skipped'); }} onAdvance={advance} onDrop={(id, stage) => { void setStage(id, stage); }} onRestore={(id) => { void restore(id); }} onReject={(id) => { void reject(id); }} {...(now === undefined ? {} : { now })} />
                 : <JobsList jobs={jobs} onOpenJob={onOpenJob} onStage={(id, status) => { void setStage(id, status); }} />}
             </motion.div>
           </AnimatePresence>
@@ -214,7 +206,7 @@ export default function Board({ payload, onOpenJob, onNudge, now }: BoardProps) 
   );
 }
 
-function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onReject, onNudge, now }: {
+function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onReject, now }: {
   jobs: JobPayload[];
   onOpenJob: (id: string) => void;
   onClear: (id: string) => void;
@@ -222,7 +214,6 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
   onDrop: (id: string, stage: BoardStage) => void;
   onRestore: (id: string) => void;
   onReject: (id: string) => void;
-  onNudge?: (job: JobPayload) => void;
   now?: Date;
 }) {
   const phone = useIsPhone();
@@ -245,19 +236,19 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
         </div>
       )}
       <LayoutGroup>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:[grid-template-columns:var(--columns)]" style={{ '--columns': `repeat(${STAGES.length}, minmax(0, 1fr))` } as CSSProperties}>
+        <div className="grid grid-cols-1 gap-(--jh-stack) md:grid-cols-2 xl:[grid-template-columns:var(--columns)]" style={{ '--columns': `repeat(${STAGES.length}, minmax(0, 1fr))` } as CSSProperties}>
           {STAGES.map((stage) => {
             const column = groups[stage.id];
             return (
               <section
                 key={stage.id}
                 data-stage={stage.id}
-                className={`stage-pane min-h-40 rounded-xl transition-colors duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'bg-surface-2 ring-1 ring-ring/40' : ''}`}
+                className={`stage-pane relative isolate has-[[data-lifting=true]]:z-50 min-h-40 rounded-xl before:pointer-events-none before:absolute before:-inset-x-2 before:-inset-y-2 before:-z-10 before:rounded-2xl before:transition-colors before:duration-200 max-md:min-h-0 ${mobileStage === stage.id ? '' : 'max-md:hidden'} ${over === stage.id ? 'before:bg-surface-2 before:ring-1 before:ring-ring/40' : ''}`}
               >
-                <h2 tabIndex={-1} data-stage-heading={stage.id} className="mb-2.5 flex items-center gap-2 whitespace-nowrap border-b border-line px-0.5 pb-2 text-sm font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:sr-only md:sticky md:top-0 md:z-10 md:bg-canvas">{stage.name}<span className="text-xs font-normal tabular-nums text-ink-muted">{column.length}</span></h2>
+                <h2 tabIndex={-1} data-stage-heading={stage.id} className={`mb-2.5 flex items-center gap-2 whitespace-nowrap border-b border-line px-0 pb-2 text-sm font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:sr-only md:sticky md:top-0 md:z-10 md:transition-colors md:duration-200 ${over === stage.id ? 'md:bg-surface-2' : 'md:bg-canvas'}`}>{stage.name}<span className="text-xs font-normal tabular-nums text-ink-muted">{column.length}</span></h2>
                 <AnimatePresence mode="popLayout" initial={false}>
                   {column.map((job) => (
-                    <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} {...(onNudge === undefined ? {} : { onNudge })} now={clock} />
+                    <JobCard key={job.id} job={job} onOpenJob={onOpenJob} onClear={onClear} onAdvance={onAdvance} onDrop={onDrop} onHover={setOver} onReject={onReject} now={clock} />
                   ))}
                 </AnimatePresence>
                 {column.length === 0 ? (
@@ -270,7 +261,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           })}
         </div>
       </LayoutGroup>
-      <section aria-label="Rejected" className="border-t border-line px-0.5">
+      <section aria-label="Rejected" className="border-t border-line px-0">
         <button type="button" aria-expanded={showRejected} className="flex min-h-11 w-full items-center gap-2 text-left" onClick={() => setShowRejected(!showRejected)}>
           <b className="text-sm text-ink">Rejected</b><span className="rounded-full bg-surface-2 px-2 text-xs font-medium tabular-nums text-ink-muted">{rejected.length}</span>
           <span className="flex-1" />
@@ -295,7 +286,7 @@ function Columns({ jobs, onOpenJob, onClear, onAdvance, onDrop, onRestore, onRej
           ) : null}
         </AnimatePresence>
       </section>
-      <section className="border-t border-line px-0.5 !mt-0">
+      <section className="border-t border-line px-0 !mt-0">
         <button type="button" aria-expanded={showCleared} className="flex min-h-11 w-full items-center gap-2 text-left" onClick={() => setShowCleared(!showCleared)}>
           <b className="text-sm text-ink">Archive</b><span className="rounded-full bg-surface-2 px-2 text-xs font-medium tabular-nums text-ink-muted">{cleared.length}</span>
           <span className="flex-1" />

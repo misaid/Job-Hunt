@@ -46,11 +46,9 @@ describe('Board', () => {
     expect(html).toContain('aria-label="Archive Role a"');
   });
 
-  it('offers to move a card on, except from Offer', () => {
+  it('has no Move-to button on a desktop card (cards move by drag)', () => {
     const html = render([job('a', 'applied'), job('o', 'offer')]);
-    // The arrow is its own aria-hidden icon (it nudges on hover), so the label reads "Move to Phone screen".
-    expect(html).toMatch(/Move to Phone screen<svg[^>]*aria-hidden="true"/);
-    expect(html.match(/Move to /g)).toHaveLength(1);
+    expect(html).not.toContain('Move to ');
   });
 
   it('counts archived jobs in the Archive header', () => {
