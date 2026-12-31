@@ -1,3 +1,4 @@
+import { Pager, usePaged } from '@/components/Pager';
 import { useMemo, useState } from 'react';
 import { Archive, ArchiveRestore, ChevronRight, Megaphone } from 'lucide-react';
 import { Chip, StatusPill } from '@/components/Chip';
@@ -11,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { setCampaignArchived } from '@/lib/api';
 import { errorMessage } from '@/lib/error-message';
 import { formatCount } from '@/lib/format';
-import { statusLabel } from '@/lib/labels';
+import { campaignNextStep, statusLabel } from '@/lib/labels';
 import { countBy } from '@/lib/count-by';
 import { useToggle } from '@/lib/use-toggle';
 import type { CampaignsPayload } from '../../shared/api-contract';
@@ -21,6 +22,8 @@ export interface CampaignsProps {
   onOpen: (campaignId: string) => void;
   onChanged?: () => void;
 }
+
+const PAGE_SIZE = 25;
 
 export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps) {
   const [search, setSearch] = useState('');
@@ -69,6 +72,8 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
     else arr.sort((x, y) => y.createdAt.localeCompare(x.createdAt));
     return arr;
   }, [filtered, sortKey]);
+
+  const paged = usePaged(sorted, PAGE_SIZE, JSON.stringify([needle, [...activeStatuses], showArchived, sortKey]));
 
   if (payload.campaigns.length === 0) {
     return (
@@ -131,7 +136,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
       ) : (
         <div>
         <div className="divide-y divide-line border-y border-line">
-          {sorted.map((campaign) => {
+          {paged.visible.map((campaign) => {
             const archived = isArchived(campaign);
             const progress = campaign.targets === 0 ? 0 : Math.round((campaign.contacted / campaign.targets) * 100);
             return (
@@ -143,7 +148,6 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                 className="relative flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-2 px-1 py-4 transition-colors hover:bg-surface-2/60 sm:px-3"
                 onClick={() => onOpen(campaign.campaignId)}
               >
-                {/* Only the summary dims for an archived campaign; the action links beside it stay at full contrast. */}
                 <div className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-2 ${archived ? 'opacity-60' : ''}`}>
                   <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
                     <Media kind="company" mediaKey={campaign.companyMediaKey} label={campaign.company} className="h-10 w-10 shrink-0 rounded-lg text-xs ring-1 ring-border" />
@@ -166,7 +170,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
                   </div>
                   <div role="progressbar" aria-label="Contacted share of targets" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="sr-only">{progress}% contacted</div>
                   <span className="w-44 text-right text-sm text-ink max-sm:w-auto max-sm:basis-full max-sm:pl-[3.25rem] max-sm:text-left">
-                    {campaign.replied > 0 ? `${formatCount(campaign.replied)} replied` : campaign.accepted > 0 ? `${formatCount(campaign.accepted)} accepted, say hi` : campaign.contacted > 0 ? `${formatCount(campaign.contacted)} waiting` : 'Ready to contact'}
+                    {campaignNextStep(campaign)}
                     {campaign.topScore === null ? null : <span className="block text-xs text-ink-muted">Top score {formatCount(campaign.topScore)}</span>}
                   </span>
                 </div>
@@ -198,6 +202,7 @@ export default function Campaigns({ payload, onOpen, onChanged }: CampaignsProps
         </div>
         </div>
       )}
+      <Pager label="Campaign pages" page={paged.page} size={PAGE_SIZE} total={sorted.length} onPage={paged.setPage} />
       <Toast toast={toast} onDone={dismiss} />
     </div>
   );

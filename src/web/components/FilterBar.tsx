@@ -1,3 +1,4 @@
+import { MenuDetails } from '@/components/MenuDetails';
 import { useState, type ReactNode } from 'react';
 import { Check, ChevronDown, ListFilter, Search, SlidersHorizontal, X } from 'lucide-react';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -83,14 +84,7 @@ export function FilterBar({
         {actions ? <div data-filter-actions className="order-3 flex basis-full flex-wrap items-center gap-1.5 sm:basis-auto sm:shrink-0 sm:flex-nowrap">{actions}</div> : null}
       </div>
       {groups.map((group) => (
-        <details
-          key={group.key}
-          name="filter-menu"
-          data-filter-group={group.key}
-          className="filter-menu"
-          onBlur={(event) => { if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}
-          onKeyDown={(event) => { if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus(); } }}
-        >
+        <MenuDetails key={group.key} name="filter-menu" data-filter-group={group.key} className="filter-menu">
           <summary>
             <span className="first-letter:uppercase">{group.label}</span>
             {group.active.size === 0 ? null : <span className="min-w-5 rounded-full bg-primary px-1.5 text-center text-xs leading-5 text-primary-foreground tabular-nums">{group.active.size}</span>}
@@ -115,7 +109,7 @@ export function FilterBar({
               );
             })}
           </div>
-        </details>
+        </MenuDetails>
       ))}
     </div>
   );

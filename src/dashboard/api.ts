@@ -233,10 +233,14 @@ export function peoplePayload(state: StateDoc): PeoplePayload {
   };
 }
 
-export function campaignsPayload(state: StateDoc): CampaignsPayload {
+export function campaignsPayload(state: StateDoc, now: Date = new Date()): CampaignsPayload {
+  const rung = todayRungs(state, now).groups.find((group) => group.rung === 'accepted_not_messaged');
+  const waiting = new Set((rung?.entries ?? []).map((entry) => entry.personId));
+  const open = new Set(['new', 'requested', 'connected']);
   return {
     campaigns: campaignRollup(state).map((rollup) => ({
       ...rollup,
+      toGreet: state.targets.filter((target) => target.campaignId === rollup.campaignId && open.has(target.status) && waiting.has(target.personId)).length,
       // The rollup carries the company's derived key; whether a logo exists is a
       // separate fact, and without it the view renders a broken image.
       companyMediaKey: mediaKeyFor(state.media, 'company', rollup.companyMediaKey),

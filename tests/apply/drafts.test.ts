@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { assertDraftReady, buildDraftRequestPayload, capText } from '../../src/apply/drafts.js';
 import { recordHumanized } from '../../src/humanize/ledger.js';
 import { AppError } from '../../src/errors.js';
-import type { Store } from '../../src/store/repository.js';
 import { useTempDir } from '../helpers/temp.js';
 
 const field = { id: 'q1', label: 'Why this company?', type: 'textarea', required: true, maxLength: 500 };
@@ -62,11 +61,6 @@ describe('buildDraftRequestPayload', () => {
     const linked = buildDraftRequestPayload({ field, job, profileFacts: [], resumeBullets: [], jobId: 'job_1', applicationId: 'app_1' });
     expect(linked.jobId).toBe('job_1');
     expect(linked.applicationId).toBe('app_1');
-  });
-
-  it('is assignable straight to Store.enqueueApplyDraftRequest', () => {
-    const p: Parameters<Store['enqueueApplyDraftRequest']>[0] = buildDraftRequestPayload({ field, job, profileFacts: [], resumeBullets: [] });
-    expect(p.fieldId).toBe('q1');
   });
 
   it('contains only the listed fields (no stray input keys leak)', () => {

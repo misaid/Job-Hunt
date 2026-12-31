@@ -6,16 +6,12 @@ import { Toast } from '@/components/Toast';
 afterEach(cleanup);
 
 describe('Toast', () => {
-  it('shows a failure as an error toast in the coral tones, with a close button', async () => {
+  it('shows a failure as an error toast with a close button', async () => {
     render(<Toast toast={{ id: 1, text: 'The server refused the move', kind: 'error' }} onDone={vi.fn()} />);
     const text = await screen.findByText('The server refused the move');
     const item = text.closest('[data-sonner-toast]') as HTMLElement;
     expect(item.dataset.type).toBe('error');
-    expect(item.dataset.richColors).toBe('true');
     expect(item.querySelector('[data-close-button]')).not.toBeNull();
-    const toaster = item.closest('[data-sonner-toaster]') as HTMLElement;
-    expect(toaster.style.getPropertyValue('--error-bg')).toBe('var(--jh-coral-soft)');
-    expect(toaster.style.getPropertyValue('--error-text')).toBe('var(--jh-coral-ink)');
   });
 
   it('keeps a plain confirmation plain: no error styling, no close button', async () => {

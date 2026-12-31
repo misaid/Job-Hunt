@@ -1,6 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it } from 'vitest';
 import { loadEngine } from './engine-helpers.js';
+import { useFastClock } from '../helpers/fast-clock.js';
+
+useFastClock();
 
 const WORK_BLOCK = (n: number) => `
   <div class="exp">

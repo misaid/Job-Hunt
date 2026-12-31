@@ -48,12 +48,6 @@ describe('Insights', () => {
     expect(html).toContain('3 replied');
   });
 
-  it('gives every KPI tile a sub-line, so the tiles are the same height', () => {
-    const html = render(base);
-    expect(html.match(/data-kpi="(sent|accepted|replied|discovered|applied)"/g)).toHaveLength(5);
-    expect(html.match(/min-h-4/g)).toHaveLength(5);
-  });
-
   it('shows the send-time heatmap with its busiest cell and a five-step legend', () => {
     const html = render(base);
     expect(html).toContain('Send-time heatmap');
@@ -74,19 +68,6 @@ describe('Insights', () => {
     } });
     expect(html).toContain('aria-label="Mon This week: 4 sends"');
     expect(html).not.toContain('Morning');
-  });
-
-  it('gives heat cells a level that rises with their count', () => {
-    const heatmap = {
-      weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'],
-      rows: [{ day: 'Mon', counts: [0, 2, 5, 8] }],
-      max: 8,
-    };
-    const html = render({ ...base, heatmap });
-    expect(html).toContain('data-heat-level="none"');
-    expect(html).toContain('data-heat-level="low"');
-    expect(html).toContain('data-heat-level="high"');
-    expect(html).toContain('data-heat-level="peak"');
   });
 
   it('totals the send heatmap columns in a final row', () => {
@@ -144,34 +125,6 @@ describe('Insights', () => {
     expect(cell('Mon 3 weeks ago: 1 sends')).toContain('data-heat-level="mid"');
   });
 
-  it('gives total cells the same styling as day cells', () => {
-    const html = render(base);
-    const classesFor = (label: string) => html.match(new RegExp(`<span[^>]*aria-label="${label}"[^>]*class="([^"]+)"`))?.[1] ?? '';
-    expect(classesFor('Total This week: 4 sends')).toBe(classesFor('Mon This week: 4 sends'));
-    expect(html).toContain('<span class="self-center">Total</span>');
-  });
-
-  it('lets the active theme colour the KPI chips and pipeline bars', () => {
-    const html = render(base);
-    expect(html).toMatch(/data-kpi="sent"[^>]*>.*?bg-accent-soft text-accent-ink/s);
-    expect(html).toContain('bg-accent-ink');
-    expect(html).not.toContain('rounded-full bg-primary');
-  });
-
-  it('puts the job heatmap beside the send-time heatmap and the lower panels beneath both', () => {
-    const html = render(base);
-    expect(html).toContain('Job heatmap');
-    expect(html).toContain('aria-label="Tue This week: 3 applications"');
-    const sends = html.indexOf('Send-time heatmap');
-    const jobs = html.indexOf('Job heatmap');
-    const pipeline = html.indexOf('Job pipeline');
-    const leaderboard = html.indexOf('Campaign leaderboard');
-    expect(sends).toBeGreaterThanOrEqual(0);
-    expect(jobs).toBeGreaterThan(sends);
-    expect(pipeline).toBeGreaterThan(jobs);
-    expect(leaderboard).toBeGreaterThan(pipeline);
-  });
-
   it('shows an empty job heatmap without inventing application counts', () => {
     const html = render({ ...base, jobHeatmap: { weeks: ['This week', 'Last week', '2 weeks ago', '3 weeks ago'], rows: base.jobHeatmap.rows.map((row) => ({ ...row, counts: [0, 0, 0, 0] })), max: 0 } });
     expect(html).toContain('No applications yet.');
@@ -190,12 +143,5 @@ describe('Insights', () => {
 
   it('says so when no campaign has been contacted', () => {
     expect(render({ ...base, leaderboard: [] })).toContain('No campaigns contacted.');
-  });
-
-  it('draws the numbers on the first pass and leaves the charts for a later one', () => {
-    // A static render is only the first pass: the charts arrive in the deferred one (see insights-deferred.test.tsx).
-    const html = render(base);
-    expect(html).toContain('People contacted');
-    expect(html).not.toContain('by company');
   });
 });

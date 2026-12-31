@@ -15,7 +15,6 @@ const detail = (id: string) => ({
 
 beforeEach(() => {
   window.location.hash = '';
-  // A wide window: the min-width query matches, the phone's max-width one does not.
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.startsWith('(min-width: 1024px)'), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     const url = String(input).split('?')[0] as string;
@@ -29,14 +28,6 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.location.hash = ''; });
 
 describe('wide workspace', () => {
-  it('has one sidebar entry for outreach, people and campaigns', async () => {
-    render(<App />);
-    const nav = screen.getByRole('navigation', { name: 'Sections' });
-    expect(within(nav).queryByRole('button', { name: 'People' })).toBeNull();
-    expect(within(nav).queryByRole('button', { name: 'Campaigns' })).toBeNull();
-    expect(within(nav).getByRole('button', { name: 'Outreach' })).toBeTruthy();
-  });
-
   it('lists people beside the top scorer, and picking another changes the pane and the URL', async () => {
     window.location.hash = '#/people';
     render(<App />);
@@ -56,5 +47,23 @@ describe('wide workspace', () => {
     fireEvent.click(within(table).getByText('Sam Ortiz'));
     expect(await screen.findByRole('complementary', { name: 'People' })).toBeTruthy();
     expect(await screen.findByRole('heading', { level: 2, name: 'Sam Ortiz' })).toBeTruthy();
+  });
+
+  it('brings the table back on Back after a row was opened from it', async () => {
+    window.location.hash = '#/people';
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Table' }));
+    fireEvent.click(within(await screen.findByRole('table')).getByText('Sam Ortiz'));
+    await screen.findByRole('heading', { level: 2, name: 'Sam Ortiz' });
+    window.history.back();
+    expect(await screen.findByRole('table')).toBeTruthy();
+  });
+
+  it('keeps the open person when a search would put someone else first', async () => {
+    window.location.hash = '#/people';
+    render(<App />);
+    await screen.findByRole('heading', { level: 2, name: 'Dana Reed' });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search people' }), { target: { value: 'sam' } });
+    expect(screen.getByRole('heading', { level: 2, name: 'Dana Reed' })).toBeTruthy();
   });
 });

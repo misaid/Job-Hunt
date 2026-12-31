@@ -103,7 +103,7 @@ function PromptsEditor({ initial }: { initial: PromptsPayload }) {
               onClick={() => { setSelected(prompt.id); setStatus(null); }}
               className={cn(
                 'whitespace-nowrap rounded-full px-2.5 py-1.5 text-left pointer-coarse:min-h-11',
-                prompt.id === current.id ? 'bg-surface-2' : 'shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-surface-2',
+                prompt.id === current.id ? 'bg-surface-2 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--jh-ink)_35%,transparent)]' : 'shadow-[inset_0_0_0_1px_var(--jh-line)] hover:bg-surface-2',
               )}
             >
               <span className="flex items-center justify-between gap-2">

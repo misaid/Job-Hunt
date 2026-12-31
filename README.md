@@ -106,10 +106,10 @@ bulk or high-volume outreach.
 <table>
   <tr>
     <td width="50%"><img src="docs/images/outreach.png" alt="Outreach: the queue of replies waiting and the open thread with a draft button, with the person's fit score of 82 on their avatar"><br><sub><b>Outreach</b>: who replied, what they said, and a draft that waits for you.</sub></td>
-    <td width="50%"><img src="docs/images/campaigns.png" alt="Campaigns: one card per company and role showing targets, contacted, accepted and replied counts"><br><sub><b>Campaigns</b>: one card per company, from targets found to replies.</sub></td>
+    <td width="50%"><img src="docs/images/campaigns.png" alt="Campaigns: a list of companies and roles beside the open campaign, with its target, contacted, accepted and replied counts and the people in it"><br><sub><b>Campaigns</b>: every company and role, from targets found to replies.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/insights.png" alt="Insights: accept and reply rates, a send-time heatmap, the job pipeline and what needs attention"><br><sub><b>Insights</b>: accept and reply rates, send times, and what needs you.</sub></td>
+    <td width="50%"><img src="docs/images/insights.png" alt="Insights: accept and reply rates, send-time and job heatmaps, and what needs attention"><br><sub><b>Insights</b>: accept and reply rates, send times, and what needs you.</sub></td>
     <td width="50%"><img src="docs/images/board.png" alt="The Board: applications in columns from Campaign started to Offer, each card showing a fit score, how long it has gone without a reply and the next move"><br><sub><b>Board</b>: every application by stage, with the next move on each card.</sub></td>
   </tr>
 </table>

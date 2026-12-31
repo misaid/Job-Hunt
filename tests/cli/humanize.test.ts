@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { commands, runCli } from '../../src/cli/main.js';
+import { runCli } from '../../src/cli/main.js';
 import { isHumanized, readLedger, hashText } from '../../src/humanize/ledger.js';
 import { fakeIo } from './helpers.js';
 
@@ -21,10 +21,6 @@ const io = () => fakeIo({ env: { JOBHUNT_DIR: dir } });
 const write = (name: string, text: string) => { const p = path.join(work, name); fs.writeFileSync(p, text); return p; };
 
 describe('jobhunt humanize', () => {
-  it('is registered in the command table', () => {
-    expect(commands['humanize']).toBeTypeOf('function');
-  });
-
   it('prints usage and returns 2 without a subcommand or with an unknown one', async () => {
     const a = io();
     expect(await runCli(['humanize'], a)).toBe(2);

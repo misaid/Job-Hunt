@@ -74,8 +74,9 @@ describe('App', () => {
   it('archiving from the job drawer refreshes the board in place: no "Loading…", list mode kept; an earlier failure is cleared', async () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'List' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Details for Role a' }).catch(() => screen.getByText('Role a')));
-    const archive = await screen.findByRole('button', { name: 'Archive job' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Role a' }));
+    // The drawer waits on its own fetch; a loaded CI runner can take more than the default second.
+    const archive = await screen.findByRole('button', { name: 'Archive job' }, { timeout: 5000 });
 
     fireEvent.click(archive);
     expect((await screen.findAllByRole('alert')).some((node) => node.textContent?.includes('could not archive right now'))).toBe(true);

@@ -176,6 +176,22 @@ describe('campaignPayload', () => {
     expect(payload?.targets[0]).toMatchObject({ personId: 'per_1', score: 61, status: 'requested', name: 'Dana Reed' });
   });
 
+  it('counts as still to greet exactly the targets the accepted list is showing', () => {
+    const row = (status: 'new' | 'connected') => state({
+      people: [{ ...person, relationship: 'connected' as const }],
+      campaigns: [{ id: 'cmp_1', company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd', status: 'active', createdAt: '2026-10-01T00:00:00.000Z' }],
+      targets: [{
+        campaignId: 'cmp_1', personId: 'per_1', score: 61, status, updatedAt: NOW.toISOString(),
+        scoreBreakdown: { functionRelevance: 40, persona: 15, personaKind: 'peer' as const, degreeBonus: 6, mutualBonus: 0, unknownTitlePenalty: 0, total: 61 },
+      }],
+    });
+    expect(campaignsPayload(row('new'), NOW).campaigns[0]?.toGreet).toBe(1);
+    const messaged = row('connected');
+    messaged.interactions = [{ id: 'int_1', personId: 'per_1', type: 'message_sent', at: NOW.toISOString(), outcome: 'ok' }];
+    messaged.people = [{ ...messaged.people[0]!, lastSeenAt: '2026-09-01T00:00:00.000Z' }];
+    expect(campaignsPayload(messaged, NOW).campaigns[0]?.toGreet).toBe(0);
+  });
+
   it('reports a campaign logo only when the logo was actually captured', () => {
     const campaign = { id: 'cmp_1', company: 'Acme', roleTitle: 'SWE', jobDescription: 'jd', status: 'active', createdAt: '2026-10-01T00:00:00.000Z' };
     const withLogo = state({

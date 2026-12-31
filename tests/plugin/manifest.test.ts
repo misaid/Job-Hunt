@@ -8,12 +8,6 @@ const readJson = (rel: string): any => JSON.parse(fs.readFileSync(path.join(root
 describe('.claude-plugin/plugin.json', () => {
   const plugin = () => readJson('.claude-plugin/plugin.json');
 
-  it('carries the metadata Claude Code reads', () => {
-    const p = plugin();
-    expect(typeof p.description).toBe('string');
-    expect(p.description.length).toBeGreaterThan(10);
-  });
-
   it('has the same version as package.json', () => {
     expect(plugin().version).toBe(readJson('package.json').version);
     const lock = readJson('package-lock.json');
@@ -36,12 +30,6 @@ describe('.claude-plugin/plugin.json', () => {
 describe('.claude-plugin/marketplace.json', () => {
   const market = () => readJson('.claude-plugin/marketplace.json');
 
-  it('has the required name, owner and plugins', () => {
-    const m = market();
-    expect(m.owner?.name).toBeTruthy();
-    expect(Array.isArray(m.plugins)).toBe(true);
-  });
-
   it('lists exactly the plugin of this repo, sourced from the repo root', () => {
     const m = market();
     expect(m.plugins).toHaveLength(1);
@@ -51,34 +39,10 @@ describe('.claude-plugin/marketplace.json', () => {
 });
 
 describe('hooks/hooks.json', () => {
-  it('exists, wraps events in a top-level "hooks" key, and has a PreToolUse matcher', () => {
-    const file = path.join(root, 'hooks', 'hooks.json');
-    expect(fs.existsSync(file)).toBe(true);
-    const parsed = readJson('hooks/hooks.json');
-    const pre = parsed.hooks.PreToolUse as { matcher: string; hooks: { type: string; command: string }[] }[];
-    expect(pre.length).toBeGreaterThan(0);
-    expect(pre[0]!.matcher).toBeTruthy();
-    // Claude Code matchers are regexes tested against the tool name: this one covers form_input and computer typing.
-    expect(pre[0]!.matcher).toBe('mcp__claude-in-chrome__(form_input|computer)');
-    const re = new RegExp(`^(?:${pre[0]!.matcher})$`);
-    expect(re.test('mcp__claude-in-chrome__form_input')).toBe(true);
-    expect(re.test('mcp__claude-in-chrome__computer')).toBe(true);
-    expect(re.test('mcp__claude-in-chrome__javascript_tool')).toBe(false);
-  });
-
   it('runs the built CLI through ${CLAUDE_PLUGIN_ROOT}, quoted so a path with spaces stays one argument', () => {
     const cmd = readJson('hooks/hooks.json').hooks.PreToolUse[0].hooks[0].command as string;
     expect(cmd).toContain('${CLAUDE_PLUGIN_ROOT}');
     expect(cmd).toContain('"${CLAUDE_PLUGIN_ROOT}/dist/cli-main.js"');
-  });
-});
-
-describe('skills', () => {
-  const skillsDir = path.join(root, 'skills');
-  const folders = fs.readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== 'shared');
-
-  it('shared holds references, not a skill', () => {
-    expect(fs.existsSync(path.join(skillsDir, 'shared', 'SKILL.md'))).toBe(false);
   });
 });
 

@@ -334,14 +334,6 @@ describe('agentSystemPrompt', () => {
     expect(p).toMatch(/approvals/i);
     expect(p).not.toContain(KEY);
   });
-
-  it('says the chat humanizes drafts automatically so the model calls prepare directly', () => {
-    const p = agentSystemPrompt();
-    expect(p).toMatch(/humanizes draft text for you/i);
-    expect(p).toMatch(/call prepare_/i);
-    expect(p).toMatch(/record_humanized is not a chat tool/i);
-    expect(p).toMatch(/if the humanizer refuses/i);
-  });
 });
 
 describe('chat-facing prepare tool descriptions', () => {

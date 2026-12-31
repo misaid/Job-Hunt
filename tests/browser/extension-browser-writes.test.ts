@@ -8,6 +8,9 @@ import type { MediaSink } from '../../src/media/sink.js';
 import type { MediaRecord } from '../../src/types.js';
 import { argumentAt, FakeCdpChannel } from '../helpers/cdp.js';
 import { useTempDir } from '../helpers/temp.js';
+import { useFastClock } from '../helpers/fast-clock.js';
+
+useFastClock();
 
 const profileHtml = fs.readFileSync(path.join('tests', 'fixtures', 'profile.html'), 'utf8');
 const tmp = useTempDir();
@@ -702,23 +705,15 @@ describe('CdpExtensionBrowser writes', () => {
     expect(channel.insertTexts).toEqual([]);
   });
 
-  it('activates the verified Send button with a trusted CDP mouse click', async () => {
+  it('clicks the verified Send button exactly once, with a trusted CDP mouse click', async () => {
     const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
-    const sendHit = queryExpressions(channel).find((expression) =>
-      expression.includes('__jobhuntQuery.hitPoint(') && expression.includes('"nameRegex":"^send"'));
-    expect(sendHit).toBeDefined();
+    expect(channel.sendClickCount).toBe(1);
     expect(channel.sent.some((msg) => msg.method === 'Input.dispatchMouseEvent'
       && msg.params?.type === 'mouseReleased')).toBe(true);
     expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.click('))).toBe(false);
     expect(channel.insertTexts).toEqual(['Hello Dana']);
     expect(channel.bubbleRecipients()).toEqual(['Dana Reed']);
-  });
-
-  it('clicks Send exactly once when the first click registers', async () => {
-    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
-    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
-    expect(channel.sendClickCount).toBe(1);
   });
 
   it('clicks Send once more when LinkedIn swallowed the first click and the draft is still there', async () => {
@@ -826,18 +821,6 @@ describe('CdpExtensionBrowser writes', () => {
     });
     await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).rejects.toMatchObject({ code: 'STALE_THREAD' });
     expect(channel.insertTexts).toEqual([]);
-  });
-
-  it('focuses and selects the verified editor with trusted CDP input before inserting text', async () => {
-    const { browser, channel } = browserFor({ bubbles: [{ recipient: 'Dana Reed' }] });
-    await expect(browser.sendMessage('dana-reed', 'Hello Dana', 'Dana Reed')).resolves.toMatchObject({ status: 'sent' });
-    const keys = channel.sent.filter((msg) => msg.method === 'Input.dispatchKeyEvent');
-    expect(keys.some((msg) => String(msg.params?.key) === 'a' && msg.params?.modifiers === 2)).toBe(true);
-    expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.activeMatches('))).toBe(true);
-    expect(queryExpressions(channel).some((expression) => expression.includes('__jobhuntQuery.focus('))).toBe(false);
-    expect(channel.insertTexts).toEqual(['Hello Dana']);
-    expect(queryExpressions(channel).some((expression) =>
-      expression.includes('const found =') && expression.includes('"pinned"'))).toBe(true);
   });
 
   it('resolves Send and delivered bodies inside the verified bubble', async () => {

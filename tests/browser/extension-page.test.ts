@@ -250,16 +250,6 @@ describe('CdpPage', () => {
     await expect(page.verifyText('[data-test="editor"]', 'Hello')).rejects.toThrow(/editor text/);
   });
 
-  it('exposes structured page diagnostics through the in-page shim', async () => {
-    const transport = new ScriptedTransport();
-    const dump = { url: 'https://www.linkedin.com/feed/', messageControls: [] };
-    transport.evalReply = dump;
-    const page = new CdpPage(transport);
-    await expect(page.diagnostics()).resolves.toEqual(dump);
-    expect(transport.calls.some((call) => call.method === 'Runtime.evaluate'
-      && String(call.params?.expression).includes('__jobhuntQuery.diagnostics()'))).toBe(true);
-  });
-
   it('includes the required CDP scale when passing a screenshot clip', async () => {
     const transport = new ScriptedTransport();
     const page = new CdpPage(transport);

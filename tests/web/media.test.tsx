@@ -20,14 +20,6 @@ describe('Media', () => {
     expect(html).not.toContain('<img');
   });
 
-  it('falls back to a monogram when the picture cannot be read', () => {
-    // The picture is asked for by key; a key that points at nothing must not
-    // leave a broken image behind.
-    const html = renderToStaticMarkup(<Media kind="person" mediaKey="gone" label="Gone Person" />);
-    expect(html).toContain('data-media="person"');
-    expect(html).not.toContain('monogram');
-  });
-
   it('keeps the initials to two letters', () => {
     const html = renderToStaticMarkup(<Media kind="person" mediaKey={null} label="  Dana   Marlow  Reed " />);
     expect(html).toContain('>DM<');

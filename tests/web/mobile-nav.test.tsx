@@ -67,7 +67,6 @@ describe('Phone section bar', () => {
     render(<App />);
     fireEvent.click(more(await nav()));
     const sheet = await screen.findByRole('dialog', { name: 'More sections' });
-    // Refresh and the theme switch sit under the sections, off the phone header.
     const rows = within(sheet).getAllByRole('button').filter((row) => row.closest('[data-more-actions]') === null);
     expect(rows.map((row) => row.textContent)).toEqual(['Settings']);
     for (const row of rows) expect(row.className).toContain('min-h-14');

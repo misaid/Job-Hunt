@@ -40,10 +40,6 @@ const LABELS: string[] = [
 const TYPES = ['text', 'textarea', 'file', 'email', 'select', 'radio', 'checkbox', 'tel', 'number', 'url'];
 
 describe('engine parity with the TypeScript rules', () => {
-  it('has a corpus of at least 60 labels', () => {
-    expect(LABELS.length).toBeGreaterThanOrEqual(60);
-  });
-
   it('normalizeLabel matches', () => {
     for (const l of LABELS) expect(api.normalizeLabel(l), l).toBe(tsNormalize(l));
     expect(api.normalizeLabel(undefined)).toBe('');

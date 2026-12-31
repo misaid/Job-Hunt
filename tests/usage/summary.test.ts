@@ -56,8 +56,6 @@ const fixture: UsageEvent[] = [
 describe('usageSummary today', () => {
   const p = usageSummary(fixture, NOW, 'today', 'UTC');
 
-  it('names the range', () => expect(p.range).toBe('today'));
-
   it('sums the claude block over today only', () => {
     expect(p.claude).toEqual({
       calls: 3,

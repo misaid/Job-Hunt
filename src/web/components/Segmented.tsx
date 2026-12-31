@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { LayoutGroup, motion } from 'motion/react';
 
-const PILL = 'pointer-events-none absolute inset-0 rounded-md bg-surface';
+const PILL = 'pointer-events-none absolute inset-0 rounded-md bg-surface ring-1 ring-inset ring-line';
 const SPRING = { type: 'spring' as const, bounce: 0, duration: 0.32 };
 
 export function Segmented<T extends string>({ value, options, onChange, label, scroll = false }: {

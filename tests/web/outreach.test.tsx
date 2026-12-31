@@ -41,29 +41,12 @@ describe('Outreach', () => {
     expect(html).toContain('Cy Wu');
   });
 
-  it('puts the Focused/All segment first and keeps Outreach stats out of the top bar', () => {
-    const html = render(payload);
-    expect(html).not.toMatch(/<b[^>]*>16<\/b>\s*sent/);
-    expect(html).not.toMatch(/<b[^>]*>2<\/b>\s*to do/);
-    expect(html.indexOf('aria-label="Outreach view"')).toBeLessThan(html.indexOf('Check inbox'));
-  });
-
   it('opens the first person by default and offers to read the waiting reply, with no send button', () => {
     const html = render(payload);
     expect(html).toContain('aria-current="true"');
     expect(html).toContain('Read thread and draft');
     expect(html).not.toContain('Review and send');
     expect(html).not.toContain('Approve');
-  });
-
-  it('rings each queue avatar and the open person with their fit, and has no Fit/Details side card', () => {
-    const html = render(payload);
-    // Two queue rows plus the open person's header avatar.
-    expect(html.match(/data-fit-ring="mint"/g)?.length).toBe(3);
-    expect(html.match(/title="Fit 61"/g)?.length).toBe(3);
-    expect(html).toContain('<span class="sr-only">Fit 61</span>');
-    expect(html).not.toContain('Details');
-    expect(html).not.toContain('score 61');
   });
 
   it('shows inbox zero when nobody needs you', () => {

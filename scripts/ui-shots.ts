@@ -1,7 +1,3 @@
-/**
- * Screenshots every dashboard page (light, dark, phone) on throwaway demo data.
- *   npx vite build && npx tsx scripts/ui-shots.ts [outDir]
- */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +22,6 @@ const ANSWER = `Four things keep showing up across your applications, and none a
 | **Scala** | Language | 2 of 4 |
 | **Go** | Language | 2 of 4 |`;
 
-/** One saved chat on the throwaway data dir: the prompt, six tool calls, and a table answer. Nothing here talks to a model. */
 function seedChat(dataDir: string): void {
   writeChatKey(dataDir, 'sk-or-v1-demo-demo-demo-demo');
   writeChatConfig(dataDir, { model: 'anthropic/claude-sonnet-5.5' });
@@ -61,7 +56,6 @@ function seedChat(dataDir: string): void {
   ], answeredAt);
 }
 
-// The shots never send anything, so the actions only need to exist.
 const makeActions = (store: ReturnType<typeof openStore>): DashboardActions => ({
   async readAndDraft(personId) {
     const first = store.getPerson(personId).name.split(' ')[0] ?? 'there';
@@ -80,7 +74,6 @@ const makeActions = (store: ReturnType<typeof openStore>): DashboardActions => (
   async send() { throw new Error('not used'); },
 });
 
-/** Original logo marks for the invented demo companies: a colour tile and one simple shape each, so no real brand appears. */
 const LOGOS: Record<string, { bg: string; mark: string }> = {
   'Acme Robotics': { bg: '#ef4444', mark: '<rect x="30" y="34" width="68" height="52" rx="14" fill="#fff"/><circle cx="50" cy="60" r="8" fill="#ef4444"/><circle cx="78" cy="60" r="8" fill="#ef4444"/><rect x="60" y="18" width="8" height="18" fill="#fff"/>' },
   Globex: { bg: '#0ea5e9', mark: '<circle cx="64" cy="64" r="36" fill="none" stroke="#fff" stroke-width="8"/><ellipse cx="64" cy="64" rx="15" ry="36" fill="none" stroke="#fff" stroke-width="6"/><rect x="28" y="60" width="72" height="8" fill="#fff"/>' },
@@ -94,7 +87,6 @@ const LOGOS: Record<string, { bg: string; mark: string }> = {
   Soylent: { bg: '#84cc16', mark: '<path d="M64 22c26 22 30 44 0 84-30-40-26-62 0-84z" fill="#fff"/><path d="M64 48v50" stroke="#84cc16" stroke-width="6"/>' },
 };
 
-/** Renders each logo to media/companies/<key>.png in the data dir and registers it, the way a captured company page would. */
 async function seedLogos(browser: Browser, store: ReturnType<typeof openStore>, dataDir: string): Promise<void> {
   const ctx = await browser.newContext({ viewport: { width: 128, height: 128 }, deviceScaleFactor: 2 });
   const page = await ctx.newPage();
@@ -178,13 +170,12 @@ async function main(): Promise<void> {
           : { viewport: DESKTOP, colorScheme: v.scheme, reducedMotion: 'reduce', deviceScaleFactor: 1 });
         const page = await ctx.newPage();
         page.on('pageerror', (e) => problems.push(`${shot.name}-${v.suffix}: ${e.message}`));
-        await page.addInitScript(() => { try { localStorage.setItem('jh-profanity-filter', 'off'); } catch { /* ignore */ } });
+        await page.addInitScript(() => { try { localStorage.setItem('jh-profanity-filter', 'off'); } catch {} });
         try {
           await page.goto(`${base}#/${shot.hash}`);
           await page.waitForSelector('main', { state: 'attached' });
           await page.waitForTimeout(1500);
           if (shot.prep) { await shot.prep(page); await page.waitForTimeout(1200); }
-          // Scroll once through so lazy charts draw before the full-page capture.
           const height = await page.evaluate(() => document.documentElement.scrollHeight);
           for (let y = 0; y < height; y += 600) { await page.evaluate((top) => window.scrollTo(0, top), y); await page.waitForTimeout(150); }
           await page.evaluate(() => window.scrollTo(0, 0));

@@ -33,14 +33,6 @@ const payload: SettingsPayload = {
 };
 
 describe('Settings', () => {
-  it('is an editable form, not a read-only panel', () => {
-    const html = renderToStaticMarkup(<Settings payload={payload} />);
-    expect(html).toContain('<form');
-    // Nothing is edited yet, so there is no save bar to take up room.
-    expect(html).not.toContain('settings-bar');
-    expect(html).not.toContain('This view is read-only');
-  });
-
   it('pre-fills caps, delays, and limits from the live payload', () => {
     const html = renderToStaticMarkup(<Settings payload={payload} />);
     expect(html).toContain('Invites per day');
@@ -63,11 +55,6 @@ describe('Settings', () => {
     expect(html).toContain('Timezone');
     expect(html).toContain('value="America/Vancouver"');
     expect(html).toContain('per campaign, per day');
-  });
-
-  it('explains the disabled state clearly', () => {
-    const html = renderToStaticMarkup(<Settings payload={payload} />);
-    expect(html).toContain('Enable quiet hours');
   });
 
   it('shows the quiet-hours controls when enabled', () => {

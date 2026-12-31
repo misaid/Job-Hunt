@@ -32,7 +32,7 @@ const ROW_HEIGHT = 30;
 /** A shadow on whichever edge has more to scroll to (the classic local/scroll background trick), so a table wider than a phone shows that it moves. */
 const SCROLL_EDGES = '[background:linear-gradient(to_right,var(--jh-surface)_30%,transparent)_left_center/2rem_100%_no-repeat_local,linear-gradient(to_left,var(--jh-surface)_30%,transparent)_right_center/2rem_100%_no-repeat_local,linear-gradient(to_right,var(--jh-line),transparent)_left_center/0.75rem_100%_no-repeat_scroll,linear-gradient(to_left,var(--jh-line),transparent)_right_center/0.75rem_100%_no-repeat_scroll]';
 
-const cellClass = (value: number): string => `px-2 py-1 text-right tabular-nums ${value === 0 ? 'text-ink-muted' : ''}`;
+const cellClass = (value: number): string => `px-1 sm:px-2 py-1 text-right tabular-nums ${value === 0 ? 'text-ink-muted' : ''}`;
 
 type Metric = 'accept' | 'reply' | 'sent';
 type Order = 'volume' | 'value';
@@ -114,18 +114,18 @@ export function GroupBars({ groupBy, groups }: GroupBarsProps) {
       <Table className="mini mt-2 min-w-[32rem] whitespace-nowrap text-xs" wrapperClassName={SCROLL_EDGES} scrollLabel={`Results by ${groupBy}`}>
         <TableHeader>
           <TableRow>
-            <TableHead className="h-7 px-2 text-xs capitalize">{groupBy}</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">Reached</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">Accepted</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">Replied</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">Accept rate</TableHead>
-            <TableHead className="h-7 px-2 text-right text-xs">Reply rate</TableHead>
+            <TableHead className="h-7 px-1 sm:px-2 text-xs capitalize">{groupBy}</TableHead>
+            <TableHead className="h-7 px-1 sm:px-2 text-right text-xs">Reached</TableHead>
+            <TableHead className="h-7 px-1 sm:px-2 text-right text-xs">Accepted</TableHead>
+            <TableHead className="h-7 px-1 sm:px-2 text-right text-xs">Replied</TableHead>
+            <TableHead className="h-7 px-1 sm:px-2 text-right text-xs">Accept rate</TableHead>
+            <TableHead className="h-7 px-1 sm:px-2 text-right text-xs">Reply rate</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {groups.map((group) => (
             <TableRow key={group.key}>
-              <TableCell className="px-2 py-1 font-medium">{displayKey(group, groupBy)}</TableCell>
+              <TableCell className="px-1 sm:px-2 py-1 font-medium">{displayKey(group, groupBy)}</TableCell>
               <TableCell className={cellClass(group.sent)}>{formatCount(group.sent)}</TableCell>
               <TableCell className={cellClass(group.accepted)}>{formatCount(group.accepted)}</TableCell>
               <TableCell className={cellClass(group.replied)}>{formatCount(group.replied)}</TableCell>

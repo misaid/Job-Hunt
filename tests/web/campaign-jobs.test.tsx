@@ -34,9 +34,9 @@ describe('CampaignDetail header', () => {
   it('writes the target count as text, singular for one', () => {
     const base = detail([], []);
     const many = render({ ...base, campaign: { ...base.campaign, targets: 9 } });
-    expect(many).toContain('9 targets');
+    expect(many).toContain('9\u00a0targets');
     expect(many).not.toContain('campaign.targets');
-    expect(render({ ...base, campaign: { ...base.campaign, targets: 1 } })).toContain('1 target ·');
+    expect(render({ ...base, campaign: { ...base.campaign, targets: 1 } })).toContain('1\u00a0target\u00a0·');
   });
 });
 
@@ -122,14 +122,5 @@ describe('CampaignDetail company link and labels', () => {
     expect(html).not.toContain('not_reached_out<');
     expect(html).not.toContain('n/a');
     expect(html).not.toContain('>none<');
-  });
-
-  it('gives the company, job posting and Open job links one style', () => {
-    const base = detail([job('j1', 'Data Engineer')], [target(1, null)]);
-    const html = render({ ...base, campaign: { ...base.campaign, companyUrl: 'https://www.linkedin.com/company/acme/', jobUrl: 'https://example.test/job' } });
-    expect(html).toContain('>Company<');
-    expect(html).toContain('Job posting');
-    const styled = html.match(/font-medium text-accent-foreground hover:underline/g) ?? [];
-    expect(styled.length).toBeGreaterThanOrEqual(3);
   });
 });

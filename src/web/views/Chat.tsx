@@ -116,7 +116,6 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
   return (
     <LayoutGroup id="chat-motion">
       <section className="page-stack">
-      {/* A wide screen keeps the view switch in the chat list, so the conversation starts at the top. */}
       {!isPhone && view === 'chat' ? null : (
         <div className="surface-card page-bar text-sm text-ink-muted">
           <Segmented label="Chat view" value={view} options={[['chat', 'Chat'], ['changes', 'Changes']]} onChange={setView} />
@@ -179,7 +178,7 @@ export default function Chat({ onOpenSettings, onReview, onOpenJob, onRefresh, r
                 </motion.div>
               </AnimatePresence>
             </div>
-            <div className="mx-auto w-full max-w-[46rem] px-3 pb-3 sm:px-4 sm:pb-4">
+            <div className="mx-auto w-full max-w-[46rem] px-4 pb-3 sm:px-4 sm:pb-4">
               {chat.error === null ? null : <ChatErrorNote className="mb-2" error={chat.error} onOpenSettings={onOpenSettings} onDismiss={chat.dismissError} />}
               <ChatComposer
                 ready={chat.ready}

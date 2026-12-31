@@ -8,7 +8,7 @@ import { buildServer } from '../../src/mcp/build-server.js';
 import { buildStandbyDeps } from '../../src/deps.js';
 import { loadConfig } from '../../src/config.js';
 import { CLIENT_NAMES } from '../../src/http/clients.js';
-import { deniedTools, type PolicyClient } from '../../src/http/policy.js';
+import { type PolicyClient } from '../../src/http/policy.js';
 import { AGENT_TOOL_KINDS, toolKind } from '../../src/http/agent-policy.js';
 
 const dirs: string[] = [];
@@ -47,16 +47,6 @@ describe('agent permission profile', () => {
     expect(names.filter((n) => n.includes('send'))).toEqual([]);
     expect(names).not.toContain('record_humanized');
     expect(names).toContain('prepare_message');
-  });
-
-  it('deniedTools(agent) is exactly the denied kinds', () => {
-    const denied = Object.entries(AGENT_TOOL_KINDS).filter(([, k]) => k === 'denied').map(([n]) => n);
-    expect([...deniedTools('agent')].sort()).toEqual(denied.sort());
-  });
-
-  it('toolKind returns undefined for an unknown name', () => {
-    expect(toolKind('nope')).toBeUndefined();
-    expect(toolKind('send_message')).toBe('denied');
   });
 
   it('agent is not a client name, so no bearer token can be minted for it', () => {

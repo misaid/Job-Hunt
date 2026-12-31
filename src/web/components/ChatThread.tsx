@@ -16,7 +16,6 @@ import { cn } from '@/lib/utils';
 const PILL = 'inline-flex min-h-6 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold leading-4 tabular-nums';
 const TONE_TEXT = { mint: 'text-mint-ink', coral: 'text-coral-ink', mute: 'text-ink-muted' } as const;
 
-/** The Markdown renderer is its own chunk: only an answer needs it. Plain text until it lands. */
 const Markdown = lazy(() => import('@/components/Markdown'));
 
 const ChatMarkdown = memo(function ChatMarkdown({ text, compact }: { text: string; compact: boolean }) {
@@ -385,8 +384,8 @@ export function ChatComposer({ ready, running, model, onSend, onStop, onOpenSett
         placeholder={disabled ? disabledReason ?? placeholder : placeholder}
         className="block w-full resize-none bg-transparent px-2 py-1.5 text-[15px] leading-6 text-ink outline-none placeholder:text-ink-muted disabled:cursor-not-allowed pointer-coarse:min-h-11"
       />
-      <div className="mt-1 flex items-center gap-2">
-        <button type="button" onClick={onOpenSettings} aria-label={`Model: ${modelLabel(model)}. Change it in Settings`} className="inline-flex h-8 max-w-[60%] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring chat-soft pointer-coarse:h-11">
+      <div className="mt-1 flex items-center gap-1 sm:gap-2">
+        <button type="button" onClick={onOpenSettings} aria-label={`Model: ${modelLabel(model)}. Change it in Settings`} className="inline-flex h-8 min-w-0 max-w-[60%] items-center gap-1 rounded-full px-2.5 text-xs font-semibold text-ink-muted outline-none focus-visible:ring-2 focus-visible:ring-ring chat-soft pointer-coarse:h-11">
           <span className="truncate">{modelLabel(model)}</span>
           <ChevronDown className="h-3.5 w-3.5 flex-none" aria-hidden="true" />
         </button>
@@ -580,9 +579,9 @@ export function ChatSuggestions({ onPick, compact = false }: { onPick: (text: st
     <div className={cn('chat-col flex h-full flex-col justify-center', compact ? 'chat-col-compact gap-4 py-5' : 'gap-7 py-10')}>
       <div className="text-center">
         <p className={cn('font-semibold tracking-tight text-ink', compact ? 'text-lg' : 'text-2xl sm:text-[1.75rem]')}>What should we look at?</p>
-        <p className={cn('mt-1.5 text-sm text-ink-muted', 'mx-auto', compact ? 'max-w-xs' : 'max-w-md')}>Chat reads your jobs, people and replies, and can write drafts. It never sends: drafts wait for you here.</p>
+        <p className={cn('mt-1.5 text-sm text-ink-muted', 'mx-auto text-balance', compact ? 'max-w-xs' : 'max-w-md')}>Chat reads your jobs, people and replies, and can write drafts. It never sends: drafts wait for you here.</p>
       </div>
-      <div className={cn('grid gap-2', compact ? 'grid-cols-1' : 'mx-auto w-full max-w-xl sm:grid-cols-2')}>
+      <div className={cn('grid gap-2', compact ? 'grid-cols-1' : 'mx-auto w-full max-w-[44rem] sm:grid-cols-2')}>
         {starters.map(({ text, icon: Icon }) => (
           <button key={text} type="button" onClick={() => onPick(text)} className="chat-starter">
             <Icon className="h-4 w-4 flex-none text-accent-foreground" aria-hidden="true" />

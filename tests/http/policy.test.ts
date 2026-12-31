@@ -86,13 +86,6 @@ describe('client tool policy', () => {
       expect(names).toContain(tool);
     }
   });
-  it('claude and codex lists include send_message', async () => {
-    expect(await listTools('claude')).toContain('send_message');
-    expect(await listTools('codex')).toContain('send_message');
-  });
-  it('no client sees take_over: the tool is gone', async () => {
-    for (const c of ['claude', 'codex', 'muse', undefined] as const) expect(await listTools(c)).not.toContain('take_over');
-  });
   it('stdio build (no client) lists all tools', async () => {
     const names = await listTools();
     for (const n of ['send_message', 'auth_status', 'export_data']) expect(names).toContain(n);

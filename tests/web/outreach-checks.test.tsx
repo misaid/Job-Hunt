@@ -45,6 +45,17 @@ describe('Outreach check buttons', () => {
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 
+  it('a check reloads the open conversation too, not only the queue', async () => {
+    replies['/api/check-inbox'] = () => json(200, { checked: 1, newReplies: [], ambiguous: 0 });
+    const open = { ...payload, rungs: { pendingApprovals: 0, groups: [{ rung: 'replied_awaiting', label: 'Replied, your turn', entries: [{ rung: 'replied_awaiting', personId: 'p1', title: 'Dana Reed', subtitle: 'Acme', since: '2026-10-19T00:00:00.000Z' }] }] } } as unknown as SummaryPayload;
+    const loads = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === '/api/person/p1').length;
+    const user = userEvent.setup();
+    render(<Outreach payload={open} onRefresh={() => {}} />);
+    await waitFor(() => expect(loads()).toBe(1));
+    await user.click(screen.getByRole('button', { name: 'Check inbox' }));
+    await waitFor(() => expect(loads()).toBe(2));
+  });
+
   it('Check accepted posts /api/check-accepted', async () => {
     replies['/api/check-accepted'] = () => json(200, { newlyConnected: 2, stillPending: 5, notChecked: 0 });
     const onRefresh = vi.fn();

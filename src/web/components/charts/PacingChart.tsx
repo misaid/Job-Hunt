@@ -17,9 +17,9 @@ export function PacingChart({ rows }: PacingChartProps) {
       {rows.map((row) => {
         const share = row.dailyCap > 0 ? Math.min(100, (row.today / row.dailyCap) * 100) : 0;
         return (
-          <li key={row.kind} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 text-xs sm:grid-cols-[9.5rem_minmax(0,1fr)_auto]">
+          <li key={row.kind} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 text-xs sm:grid-cols-[9.5rem_minmax(0,1fr)_13rem]">
             <span className="font-bold text-ink">{capital(row.label)}</span>
-            <span className="tabular-nums text-ink-muted max-sm:col-start-2 max-sm:row-start-1 sm:col-start-3 sm:row-start-1">
+            <span className="tabular-nums text-ink-muted max-sm:col-start-2 max-sm:row-start-1 sm:col-start-3 sm:row-start-1 sm:text-right">
               <Used used={row.today} cap={row.dailyCap} /> today
               {row.weeklyCap === null ? null : <> · <Used used={row.week} cap={row.weeklyCap} /> this week</>}
             </span>

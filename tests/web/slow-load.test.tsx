@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AsyncPanel } from '@/components/AsyncPanel';
-import { PixelLoader, SlowLoadNotice } from '@/components/PixelLoader';
+import { SlowLoadNotice } from '@/components/PixelLoader';
 import Shell from '@/components/Shell';
 import { SLOW_LOAD_MS, formatElapsed, isSlow } from '@/lib/elapsed';
 
@@ -33,16 +33,6 @@ describe('isSlow', () => {
     expect(isSlow(1200)).toBe(true);
     expect(isSlow(Number.NaN)).toBe(false);
     expect(isSlow(500, 400)).toBe(true);
-  });
-});
-
-describe('PixelLoader', () => {
-  it('is a decorative 4x4 grid hidden from assistive tech', () => {
-    const { container } = render(<PixelLoader />);
-    const loader = container.querySelector('[data-pixel-loader]')!;
-    expect(loader.getAttribute('aria-hidden')).toBe('true');
-    expect(loader.querySelectorAll('.px-cell')).toHaveLength(16);
-    cleanup();
   });
 });
 
@@ -93,15 +83,6 @@ describe('SlowLoadNotice and the delayed loader', () => {
     await act(async () => { release(new Response(JSON.stringify({ n: 3 }), { status: 200 })); await vi.advanceTimersByTimeAsync(0); });
     expect(container.querySelector('[data-slow-load]')).toBeNull();
     expect(screen.getByText('value 3')).toBeTruthy();
-  });
-
-  it('AsyncPanel that answers inside 1.2s never shows the loader', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ n: 1 }), { status: 200 })));
-    const { container } = render(<AsyncPanel<{ n: number }> path="/api/x" label="Campaigns">{(d) => <p>value {d.n}</p>}</AsyncPanel>);
-    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
-    expect(screen.getByText('value 1')).toBeTruthy();
-    act(() => { vi.advanceTimersByTime(5000); });
-    expect(container.querySelector('[data-slow-load]')).toBeNull();
   });
 });
 

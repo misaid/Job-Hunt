@@ -15,6 +15,8 @@ accepted or is due a follow-up; read thread and draft; review; send), **Campaign
 pipeline, leaderboard, funnel, rates, pacing against your caps) and **Settings**
 (caps, goals, quiet hours, variants). A status strip shows whether the browser is running an action and how many requests are waiting.
 
+On a wide screen, **Outreach**, **People** and **Campaigns** share one workspace: the top bar shows Outreach, and a switch under it picks **Needs you**, **People** or **Campaigns**. Each is a list beside the open item. **Table** (People) and **Manage all, archived and export** (Campaigns) open the full tables.
+
 The standalone dashboard writes local data only: settings, archiving and restoring
 campaigns, adding a job and moving it between stages, and clearing a stale Outreach rung.
 Clearing an accepted person sets their target to `not_reached_out`, clearing a reply
@@ -47,10 +49,10 @@ it is not a defence against another program running as you.
 ![Outreach tab](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/outreach.png)
 
 ### Campaigns
-![Campaigns tab](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/campaigns.png)
+![Campaigns view of the workspace](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/campaigns.png)
 
 ### People
-![People tab](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/people.png)
+![People view of the workspace](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/people.png)
 
 ### Insights
 ![Insights tab](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/insights.png)
@@ -58,7 +60,9 @@ it is not a defence against another program running as you.
 ### Settings
 ![Settings tab](https://raw.githubusercontent.com/misaid/Job-Hunt/main/docs/images/settings.png)
 
-Settings has four sections: **Limits** (caps, goals, delays, quiet hours), **Prompts** (below), **Variants**, and **Usage & tokens**. What you tune comes first and the read-only numbers last.
+Settings has seven sections: **Limits** (caps, goals, delays, quiet hours), **Chat**, **Prompts** (below), **Variants**, **Themes**, **Usage** and **Your data**. On a wide screen they sit in a left column, grouped under Sending, Assistant and This app.
+
+The People and Campaigns lists show 25 at a time, with page controls underneath.
 
 ### Dark mode and phones
 

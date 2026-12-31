@@ -113,7 +113,6 @@ describe('Phone board', () => {
     const onAdvance = vi.fn();
     card({ onOpenJob, onAdvance });
     await user.click(screen.getByRole('button', { name: 'Details for Role j1' }));
-    // A fresh card keeps the move in its actions sheet; only a quiet one asks for it on the face.
     await user.click(screen.getByRole('button', { name: 'Actions for Role j1' }));
     expect(onOpenJob).toHaveBeenCalledWith('j1');
     await user.click(screen.getByRole('button', { name: /^Move to Phone screen/ }));

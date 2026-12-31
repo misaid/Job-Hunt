@@ -7,7 +7,6 @@ import People from '@/views/People';
 import Shell from '@/components/Shell';
 import { boardSummary } from '@/lib/board';
 import { goalFraction, goalState } from '@/lib/goals';
-import { ringColorFor } from '@/lib/status-tone';
 import type { JobPayload, JobsPayload, PeoplePayload, PersonPayload } from '../../src/shared/api-contract';
 
 afterEach(cleanup);
@@ -53,12 +52,6 @@ describe('boardSummary', () => {
     expect(columns).toEqual([2, 3, 1, 0, 1]);
     expect(columns.reduce((a, b) => a + b, 0)).toBe(7);
   });
-
-  it('the top bar follows the jobs in the board payload, like the columns do', () => {
-    const html = renderToStaticMarkup(<Board payload={{ jobs: [job('a', 'applied'), job('b', 'onsite', { company: 'Globex' })] } as JobsPayload} onOpenJob={() => {}} now={NOW} />);
-    expect(/data-board-open="([^"]+)"/.exec(html)?.[1]).toBe('2');
-    expect(html).not.toContain('data-board-summary');
-  });
 });
 
 describe('goal state', () => {
@@ -84,18 +77,6 @@ describe('goal state', () => {
     expect(html.match(/goal-check/g)).toHaveLength(1);
     expect(html.match(/goal met/g)).toHaveLength(1);
     expect(html).toContain('5 / 5');
-  });
-});
-
-describe('avatar status ring', () => {
-  it('uses the status pill hue, a quiet neutral for not reached out, and nothing for new or unknown', () => {
-    expect(ringColorFor('messaged')).toBe('var(--jh-accent)');
-    expect(ringColorFor('requested')).toBe('var(--jh-sky)');
-    expect(ringColorFor('connected')).toBe('var(--jh-mint)');
-    expect(ringColorFor('not_reached_out')).toContain('--jh-ink-muted');
-    expect(ringColorFor('new')).toBeNull();
-    expect(ringColorFor(null)).toBeNull();
-    expect(ringColorFor('something_else')).toBeNull();
   });
 });
 

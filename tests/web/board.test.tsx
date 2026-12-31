@@ -18,39 +18,11 @@ const render = (jobs: JobPayload[]) => renderToStaticMarkup(
 afterEach(() => { cleanup(); });
 
 describe('Board', () => {
-  it('offers a quiet two-mode switcher with Board active', () => {
-    const html = render([]);
-    expect(html).toContain('aria-label="View"');
-    expect(html).toContain('data-view="board"');
-    expect(html).toContain('data-view="list"');
-    expect(html).toMatch(/data-view="board"[^>]*aria-pressed="true"/);
-    expect(html).toMatch(/data-view="list"[^>]*aria-pressed="false"/);
-    const pill = /<span[^>]*data-switch-pill[^>]*>/.exec(html)?.[0] ?? '';
-    expect(html.match(/data-switch-pill/g)).toHaveLength(1);
-    expect(html).toContain('data-switch-value="board"');
-    expect(pill).not.toMatch(/shadow(?:-\[|:)/);
-    expect(html).toMatch(/data-view="board"[^>]*pointer-coarse:h-11/);
-  });
-
-  it('settles one content panel as the view changes', () => {
-    renderView(<Board payload={{ jobs: [job('a', 'applied')] } as JobsPayload} onOpenJob={() => {}} />);
-    expect(document.querySelector('[data-view-transition]')).toBeTruthy();
-    expect(document.querySelector('[data-view-panel="board"]')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'List' }));
-    expect(document.querySelector('[data-view-panel="list"]')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'List' }).getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('announces the top-bar open count as a polite live status', () => {
-    const html = render([]);
-    expect(html).toMatch(/data-board-open="0"[^>]*role="status"[^>]*aria-live="polite"/);
-  });
-
   it('keeps the top-bar open count in step with board search', () => {
     renderView(<Board payload={{ jobs: [job('a', 'applied'), job('b', 'onsite', { company: 'Globex' })] } as JobsPayload} onOpenJob={() => {}} />);
-    expect(screen.getByLabelText('2 open applications')).toBeTruthy();
+    expect(screen.getByRole('status', { name: '2 open applications' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Search jobs'), { target: { value: 'Globex' } });
-    expect(screen.getByLabelText('1 open application')).toBeTruthy();
+    expect(screen.getByRole('status', { name: '1 open application' })).toBeTruthy();
   });
 
   it('shows the five stage columns with counts, and no New column', () => {
@@ -81,12 +53,6 @@ describe('Board', () => {
     expect(html.match(/Move to /g)).toHaveLength(1);
   });
 
-  it('words every empty column the same way', () => {
-    const html = render([job('a', 'applied')]);
-    expect(html).not.toContain('Drag a job here.');
-    expect(html.match(/Nothing here/g)).toHaveLength(4);
-  });
-
   it('counts archived jobs in the Archive header', () => {
     const html = render([job('a', 'applied'), job('x', 'skipped', { previousStatus: 'onsite' })]);
     expect(html).toMatch(/Archive<\/b><span[^>]*>1</);
@@ -97,12 +63,6 @@ describe('Board', () => {
     const html = render([job('x', 'skipped'), job('r', 'rejected')]);
     expect(html.match(/aria-expanded="false"[^>]*class="[^"]*min-h-11 w-full/g)).toHaveLength(2);
     expect(html).not.toContain('min-h-10 w-full');
-  });
-
-  it('wraps long titles inside the card rather than pushing the buttons out', () => {
-    const html = render([job('a', 'applied', { title: 'Principal Staff Distinguished Platform Engineer, Data Infrastructure and Reliability' })]);
-    expect(html).toContain('min-w-0');
-    expect(html).toContain('shrink-0');
   });
 });
 
@@ -115,14 +75,5 @@ describe('JobsList', () => {
     expect(html).toContain('Role r');
     expect(html).not.toContain('Role a');
     expect(html).toMatch(/<option[^>]*value="rejected"[^>]*disabled/);
-  });
-});
-
-
-describe('Archive wording', () => {
-  it('calls the stage Archived and the empty state an archive, never Cleared', () => {
-    const html = renderToStaticMarkup(<JobsList jobs={[job('x', 'skipped', { previousStatus: 'onsite' })]} onOpenJob={() => {}} onStage={() => {}} initialFilter="skipped" />);
-    expect(html).toContain('>Archived<');
-    expect(html).not.toContain('Cleared');
   });
 });

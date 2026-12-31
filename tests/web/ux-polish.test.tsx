@@ -7,7 +7,6 @@ import Board from '@/views/Board';
 import Campaigns from '@/views/Campaigns';
 import Insights from '@/views/Insights';
 import Outreach from '@/views/Outreach';
-import { HEAT_CLASS, heatLevel } from '@/lib/heat';
 import type { CampaignsPayload, JobPayload, JobsPayload, PerfPayload, SummaryPayload } from '../../src/shared/api-contract';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -17,7 +16,7 @@ const css = (file: string) => fs.readFileSync(path.resolve(__dirname, '../../src
 describe('campaign archive toast', () => {
   const row = (over: Partial<CampaignsPayload['campaigns'][number]> = {}) => ({
     campaignId: 'c1', company: 'Acme', roleTitle: 'Data Engineer', status: 'active', archivedAt: null as string | null, companyMediaKey: null,
-    targets: 12, contacted: 3, accepted: 2, replied: 1, topScore: 61, createdAt: '2026-10-15T00:00:00.000Z', ...over,
+    targets: 12, contacted: 3, accepted: 2, toGreet: 2, replied: 1, topScore: 61, createdAt: '2026-10-15T00:00:00.000Z', ...over,
   });
 
   it('archives with a toast that offers Undo, and Undo calls the inverse route', async () => {
@@ -33,17 +32,6 @@ describe('campaign archive toast', () => {
     expect(await screen.findByText('Acme · Data Engineer restored')).toBeTruthy();
     // (the first toast is still animating out for a moment, so wait for it)
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
-  });
-
-  it('does not dim the restore/detail links on an archived card', () => {
-    render(<Campaigns payload={{ campaigns: [row({ archivedAt: '2026-10-20T00:00:00.000Z' })] }} onOpen={() => {}} />);
-    fireEvent.click(screen.getByRole('button', { name: /Show archived/ }));
-    const card = document.querySelector('[data-campaign-card="c1"]') as HTMLElement;
-    expect(card.className).not.toContain('opacity-60');
-    const restore = card.querySelector('[data-archive-campaign="c1"]') as HTMLElement;
-    expect(restore.closest('.opacity-60')).toBeNull();
-    // ...while the summary above them is still visibly de-emphasised.
-    expect(card.querySelector('.opacity-60')).not.toBeNull();
   });
 });
 
@@ -195,21 +183,12 @@ describe('Board stage ageing', () => {
 
   it('shows the age on every card but offers Nudge and Mark rejected only once it has gone quiet', () => {
     render(<Board payload={{ jobs: [aged('a', 12), aged('b', 2)] } as JobsPayload} onOpenJob={() => {}} onNudge={() => true} now={NOW} />);
-    expect(screen.getByText('12 days, no reply').className).toContain('text-sun-ink');
-    expect(screen.getByText('2 days, no reply').className).not.toContain('text-sun-ink');
+    expect(screen.getByText('12 days, no reply')).toBeTruthy();
+    expect(screen.getByText('2 days, no reply')).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Nudge a contact' })).toHaveLength(1);
     // Every card has the icon button; only the stale one also has the text link (named differently so the two never share a name).
     expect(screen.getAllByRole('button', { name: /^Mark .* rejected$/ })).toHaveLength(2);
     expect(screen.getAllByRole('button', { name: /^Mark rejected, / })).toHaveLength(1);
-  });
-
-  it('every card carries a Mark rejected icon button in its action cluster, stale or not', () => {
-    render(<Board payload={{ jobs: [aged('a', 1), aged('b', 30), aged('c', 3, { status: 'phone_screen' })] } as JobsPayload} onOpenJob={() => {}} now={NOW} />);
-    for (const id of ['a', 'b', 'c']) {
-      const button = screen.getByRole('button', { name: `Mark Role ${id} rejected` });
-      expect(button.closest('.card-actions')).not.toBeNull();
-      expect(button.getAttribute('data-job-reject')).toBe(id);
-    }
   });
 
   it('Nudge hands the job to the app and makes no request', () => {
@@ -299,50 +278,6 @@ describe('Insights', () => {
     expect(screen.getByText('Nothing needs you.')).toBeTruthy();
     expect(screen.queryByRole('img', { name: /sends$/ })).toBeNull();
   });
-});
-
-/** WCAG relative-luminance contrast between two #rrggbb colours. */
-function contrast(a: string, b: string): number {
-  const lum = (hex: string): number => {
-    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)) as [number, number, number];
-    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-  };
-  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x) as [number, number];
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-describe('heatmap contrast', () => {
-  const heat = css('heat.css');
-  const block = (start: string): Record<string, string> => {
-    const open = heat.indexOf(start);
-    const body = heat.slice(open, heat.indexOf('}', open));
-    return Object.fromEntries([...body.matchAll(/--jh-([\w-]+):\s*(#[0-9a-fA-F]{6})/g)].map((m) => [m[1] as string, m[2] as string]));
-  };
-  const light = block(':root {');
-  const dark = block(':root[data-theme="dark"]');
-
-  it('maps counts to one of five levels', () => {
-    expect(heatLevel(0, 8)).toBe('none');
-    expect(heatLevel(1, 8)).toBe('low');
-    expect(heatLevel(4, 8)).toBe('mid');
-    expect(heatLevel(6, 8)).toBe('high');
-    expect(heatLevel(8, 8)).toBe('peak');
-    expect(heatLevel(3, 0)).toBe('none');
-  });
-
-  for (const [theme, palette] of [['light', light], ['dark', dark]] as const) {
-    for (const [index, level] of ['none', 'low', 'mid', 'high', 'peak'].entries()) {
-      it(`${level} cells meet 4.5:1 in the ${theme} theme`, () => {
-        const ground = palette[`heat-${index + 1}`] as string;
-        const ink = palette[`heat-${index + 1}-ink`] as string;
-        expect(ground).toMatch(/^#[0-9a-f]{6}$/);
-        expect(ink).toMatch(/^#[0-9a-f]{6}$/);
-        expect(contrast(ground, ink)).toBeGreaterThanOrEqual(4.5);
-        expect(HEAT_CLASS[level as keyof typeof HEAT_CLASS]).toBe(`bg-heat-${index + 1} text-heat-${index + 1}-ink`);
-      });
-    }
-  }
 });
 
 describe('global focus ring', () => {

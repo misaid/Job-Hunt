@@ -26,7 +26,8 @@ type Busy = NonNullable<PersonActions['busy']>;
 
 export function usePersonActions(personId: string, host: PersonActionsHost): PersonActions {
   const [refusedReadonly, setReadonly] = useState(false);
-  const readonly = refusedReadonly || !useActionsAvailable();
+  const actionsAvailable = useActionsAvailable();
+  const readonly = refusedReadonly || !actionsAvailable;
   const [busy, setBusy] = useState<Busy | null>(null);
   const running = useRef(false);
   const hostRef = useRef(host);

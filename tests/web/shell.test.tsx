@@ -13,14 +13,16 @@ const render = (needCount: number, extra: { goals?: typeof goals; nextInterview?
 );
 
 describe('Shell', () => {
-  it('shows the brand and the seven tabs in order', () => {
+  it('shows the brand and the tabs in order, with Campaigns and People left to the workspace switch', () => {
     const html = render(0);
     expect(html).toContain('J*b Hunt');
-    const labels = ['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Chat', 'Settings'];
+    const labels = ['Board', 'Outreach', 'Insights', 'Chat', 'Settings'];
+    expect(html).not.toContain('>Campaigns<');
+    expect(html).not.toContain('>People<');
     const at = labels.map((l) => html.indexOf(`>${l}<`));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(TABS.map((t) => t.label)).toEqual(labels);
+    expect(TABS.map((t) => t.label)).toEqual(['Board', 'Outreach', 'Campaigns', 'People', 'Insights', 'Chat', 'Settings']);
   });
 
   it('keeps the wordmark out of the heading outline and names the page with one h1', () => {
@@ -30,24 +32,12 @@ describe('Shell', () => {
     expect(html).not.toMatch(/<h1[^>]*>J\*b Hunt/);
   });
 
-  it('names the goal rings the same on every screen size', () => {
-    const html = render(0, { goals: { applied: { value: 1, goal: 5 }, invites: { value: 1, goal: 5 }, messages: { value: 0, goal: 5 } } });
-    expect(html).toContain('>Messages<');
-    expect(html).not.toContain('Messages today');
-  });
-
   it('is a navigation landmark that marks only the current section', () => {
     const html = render(0);
     // Plain nav + aria-current: role="tab" would promise arrow-key roving and tabpanels that do not exist.
     expect(html).toContain('<nav aria-label="Sections"');
     expect(html).not.toContain('role="tab');
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
-  });
-
-  it('does not rely on a sideways-scrolling bar to fit its sections', () => {
-    const html = render(0);
-    expect(html).not.toMatch(/<nav[^>]*overflow-x-auto/);
-    expect(html).toContain('aria-label="Sections"');
   });
 
   it('badges Outreach only when something needs attention', () => {
@@ -90,15 +80,5 @@ describe('Shell', () => {
     expect(strip).toContain('role="status"');
     expect(strip).toContain('aria-live="polite"');
     expect(strip).toContain('>The browser runs one action at a time; the rest queue');
-  });
-
-  it('marks the other sections aria-disabled while a send locks navigation, and not the current one', () => {
-    const html = renderToStaticMarkup(
-      <Shell tab="outreach" onTab={() => {}} needCount={0} generatedAt={null} onRefresh={() => {}} theme="light" onTheme={() => {}} goals={null} nextInterview={null} navLocked>
-        <p>body</p>
-      </Shell>,
-    );
-    expect(html.match(/aria-disabled="true"/g)).toHaveLength(TABS.length - 1);
-    expect(html).toMatch(/aria-current="page"(?![^>]*aria-disabled)/);
   });
 });

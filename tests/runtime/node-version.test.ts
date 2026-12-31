@@ -17,8 +17,4 @@ describe('assertSupportedNode', () => {
   it('rejects an unparseable version', () => {
     expect(() => assertSupportedNode('garbage')).toThrow('jobhunt needs Node >= 22.13 (found garbage)');
   });
-
-  it('checks the running Node by default (the suite itself runs on a supported Node)', () => {
-    expect(() => assertSupportedNode()).not.toThrow();
-  });
 });

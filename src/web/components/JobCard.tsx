@@ -43,7 +43,6 @@ export interface JobCardProps {
 export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, onNudge, onReject, now }: JobCardProps) {
   const phone = useIsPhone();
   const full = stageAge(job, now ?? new Date());
-  // The column already names the stage, so the card says only how long.
   const age = full === null ? null : { ...full, text: full.text.replace(/^[^·]+· /, '') };
   const next = nextStage(job.status);
   const nextName = STAGES.find((stage) => stage.id === next)?.name;
@@ -172,7 +171,7 @@ export function JobCard({ job, onOpenJob, onClear, onAdvance, onDrop, onHover, o
         {next === null ? null : (
           <button
             type="button"
-            className="group/move inline-flex min-h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-ink hover:bg-surface-2 pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:w-full pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:bg-surface-2"
+            className={`${age?.stale === true ? 'pointer-fine:-ml-1.5 ' : ''}group/move inline-flex min-h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-ink hover:bg-surface-2 pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:w-full pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:bg-surface-2`}
             onClick={() => onAdvance(job.id)}
             {...stop}
           >

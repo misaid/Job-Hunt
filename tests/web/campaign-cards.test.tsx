@@ -5,7 +5,7 @@ import type { CampaignsPayload } from '../../src/shared/api-contract';
 
 const row = (id: string, company: string, over: Partial<CampaignsPayload['campaigns'][number]> = {}) => ({
   campaignId: id, company, roleTitle: 'Data Engineer', status: 'active', archivedAt: null as string | null, companyMediaKey: null, targets: 12, contacted: 3,
-  accepted: 2, replied: 1, topScore: 61, createdAt: '2026-10-15T00:00:00.000Z', ...over,
+  accepted: 2, toGreet: 2, replied: 1, topScore: 61, createdAt: '2026-10-15T00:00:00.000Z', ...over,
 });
 const render = (campaigns: CampaignsPayload['campaigns']) => renderToStaticMarkup(<Campaigns payload={{ campaigns }} onOpen={() => {}} />);
 
@@ -34,7 +34,6 @@ describe('Campaigns cards', () => {
     expect(html).toContain('data-campaign-card="c1"');
     expect(html).toContain('role="progressbar"');
     expect(html).toContain('aria-valuenow="0"');
-    // A count of zero says nothing, so only the targets count is listed.
     expect(html).toContain('>targets<');
     expect(html).not.toContain('>contacted<');
   });
@@ -42,12 +41,6 @@ describe('Campaigns cards', () => {
   it('drops the status pill when every card is active, and shows it once statuses differ', () => {
     expect(render([row('c1', 'Acme'), row('c2', 'Globex')])).not.toContain('Active</div>');
     expect(render([row('c1', 'Acme'), row('c2', 'Globex', { status: 'closed' })])).toContain('Active');
-  });
-
-  it('keeps Archive a quiet text button apart from the Details link', () => {
-    const html = render([row('c1', 'Acme')]);
-    expect(html).toMatch(/<button[^>]*data-archive-campaign="c1"[^>]*><span class="max-sm:sr-only">Archive<\/span>/);
-    expect(html).toContain('data-open-campaign="c1"');
   });
 
   it('can order the cards newest first or A to Z', () => {

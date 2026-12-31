@@ -117,8 +117,13 @@ export interface PeoplePayload {
 
 export type CampaignRow = Omit<CampaignRollup, 'companyMediaKey'> & { companyMediaKey: string | null };
 
+export type CampaignListRow = CampaignRow & {
+  /** Targets the "accepted, message them" list is showing. */
+  toGreet: number;
+};
+
 export interface CampaignsPayload {
-  campaigns: CampaignRow[];
+  campaigns: CampaignListRow[];
 }
 
 export interface CampaignTargetPayload extends PersonPayload {

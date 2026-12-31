@@ -5,12 +5,13 @@ import { EmptyState, FilterEmptyState } from '@/components/EmptyState';
 import { ExportCsvButton } from '@/components/ExportCsvButton';
 import { FilterBar, type FilterGroup } from '@/components/FilterBar';
 import { MediaCell } from '@/components/MediaCell';
+import { PAGE_BTN, PAGE_GROUP, Pager, pageItems } from '@/components/Pager';
 import { SortHeader, type SortDirection } from '@/components/SortableHeader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useIsPhone } from '@/lib/media';
 import { ringColorFor } from '@/lib/status-tone';
 import { formatCount, formatDate, phoneMeta } from '@/lib/format';
-import { statusLabel } from '@/lib/labels';
+import { ordinal, statusLabel } from '@/lib/labels';
 import { countBy } from '@/lib/count-by';
 import { useToggle } from '@/lib/use-toggle';
 import type { PeoplePayload } from '../../shared/api-contract';
@@ -26,21 +27,7 @@ export interface PeopleProps {
 /** Rows per page. A roster of hundreds as one table is thousands of nodes: switching to this tab froze the page. */
 const PAGE_SIZE = 60;
 
-const PAGE_GROUP = 'inline-flex items-center gap-0.5 rounded-xl bg-surface-2 p-0.5 shadow-[inset_0_0_0_1px_var(--jh-line)]';
-const PAGE_BTN = 'h-7 rounded-lg px-2.5 font-medium text-ink hover:bg-surface disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-11 pointer-coarse:px-4';
-
-
-export function pageItems(current: number, count: number): (number | 'gap')[] {
-  const wanted = new Set([0, count - 1, current - 1, current, current + 1]);
-  const pages = [...wanted].filter((n) => n >= 0 && n < count).sort((a, b) => a - b);
-  const items: (number | 'gap')[] = [];
-  pages.forEach((n, i) => {
-    const before = pages[i - 1];
-    if (before !== undefined && n - before > 1) items.push(n - before === 2 ? n - 1 : 'gap');
-    items.push(n);
-  });
-  return items;
-}
+export { pageItems };
 
 export default function People({ payload, onOpen, onOpenCampaign, focusIds, onClearFocus }: PeopleProps) {
   const phone = useIsPhone();
@@ -192,7 +179,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 label="Name"
                 active={sort?.key === 'name'}
                 direction={sort?.key === 'name' ? sort.dir : 'asc'}
-                className="md:w-[40%]"
+                className="md:w-[40%] lg:w-[29%]"
                 onClick={() => toggleSort('name')}
               />
               <TableHead className="hidden h-8 px-2 text-xs">headline</TableHead>
@@ -202,7 +189,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                 label="discovered"
                 active={sort?.key === 'discovered'}
                 direction={sort?.key === 'discovered' ? sort.dir : 'asc'}
-                className="hidden"
+                className="hidden w-[11%] lg:table-cell"
                 onClick={() => toggleSort('discovered')}
               />
               <TableHead className="h-8 w-28 pl-6 pr-2 text-xs max-md:hidden md:w-[13%]">status</TableHead>
@@ -234,7 +221,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                     <button
                       type="button"
                       onClick={(event) => { event.stopPropagation(); onOpen(person.id); }}
-                      className="flex w-full min-w-0 max-w-full items-center gap-2 rounded-lg text-left font-medium md:[&_[data-media]]:translate-y-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas pointer-coarse:min-h-11"
+                      className={`${person.headline === '' ? '' : 'md:[&_[data-media]]:translate-y-2 '}flex w-full min-w-0 max-w-full items-center gap-2 rounded-lg text-left font-medium hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas pointer-coarse:min-h-11`}
                     >
                       <MediaCell kind="person" mediaKey={person.mediaKey} label={person.name} ring={ringColorFor(person.status)} />
                     </button>
@@ -247,7 +234,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                       </span>
                     )
                   ) : null}
-                  {phone ? null : <span className="-mt-2.5 block truncate pl-11 text-xs text-ink-muted max-md:hidden">{person.headline}</span>}
+                  {phone || person.headline === '' ? null : <span className="-mt-2.5 block truncate pl-11 text-xs text-ink-muted max-md:hidden">{person.headline}</span>}
                   {phone || (person.status === null && phoneCompany === '') ? null : (
                     <span className="mt-0.5 flex min-w-0 items-center gap-2 pl-11 text-xs text-ink-muted md:hidden">
                       {person.status === null ? null : <StatusPill status={person.status} className="shrink-0" />}
@@ -276,9 +263,9 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
                   )}
                 </TableCell>
                 <TableCell className="hidden px-2 py-2.5 lg:table-cell">
-                  {[person.degree === null ? null : `${person.degree}${person.degree === 1 ? 'st' : person.degree === 2 ? 'nd' : 'rd'}`, person.relationship === 'none' ? null : statusLabel(person.relationship)].filter(Boolean).join(' · ')}
+                  {[person.degree === null ? null : ordinal(person.degree), person.relationship === 'none' ? null : statusLabel(person.relationship)].filter(Boolean).join(' · ')}
                 </TableCell>
-                <TableCell className="hidden whitespace-nowrap px-2 py-2.5 text-muted-foreground">{formatDate(person.discoveredAt).replace(/, \d{4}$/, '')}</TableCell>
+                <TableCell className="hidden whitespace-nowrap px-2 py-2.5 text-muted-foreground lg:table-cell">{formatDate(person.discoveredAt)}</TableCell>
                 <TableCell className="py-2.5 pl-6 pr-2 max-md:hidden">
                   {person.status === null ? null : <StatusPill status={person.status} />}
                 </TableCell>
@@ -311,29 +298,7 @@ export default function People({ payload, onOpen, onOpenCampaign, focusIds, onCl
           </TableBody>
         </Table>
       )}
-      {!paged ? null : (
-        <nav aria-label="People pages" className="flex flex-wrap items-center justify-between gap-3 pt-3 text-xs text-ink-muted">
-          <span role="status" className="tabular-nums">{formatCount(current * PAGE_SIZE + 1)}–{formatCount(Math.min(sorted.length, (current + 1) * PAGE_SIZE))} of {formatCount(sorted.length)}</span>
-          <div className={PAGE_GROUP}>
-            <button type="button" data-prev-page disabled={current === 0} className={PAGE_BTN} onClick={() => goToPage(current - 1)}>Previous</button>
-            {pageItems(current, pageCount).map((item, i) => item === 'gap'
-              ? <span key={`gap-${i}`} aria-hidden="true" className="px-1 max-sm:hidden">…</span>
-              : (
-                <button
-                  key={item}
-                  type="button"
-                  aria-label={`Page ${item + 1}`}
-                  aria-current={item === current ? 'page' : undefined}
-                  className={`h-7 min-w-7 rounded-lg px-2 font-medium tabular-nums max-sm:hidden pointer-coarse:h-11 pointer-coarse:min-w-11 ${item === current ? 'bg-primary text-primary-foreground' : 'text-ink hover:bg-surface'}`}
-                  onClick={() => goToPage(item)}
-                >
-                  {item + 1}
-                </button>
-              ))}
-            <button type="button" data-next-page disabled={current >= pageCount - 1} className={PAGE_BTN} onClick={() => goToPage(current + 1)}>Next</button>
-          </div>
-        </nav>
-      )}
+      <Pager label="People pages" page={current} size={PAGE_SIZE} total={sorted.length} onPage={goToPage} />
     </div>
   );
 }
