@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { CONTENT_SRC, ENGINE_SRC, QUEUE_SRC, stubFileApis } from './engine-helpers.js';
+import { useFastClock } from '../helpers/fast-clock.js';
 
 const FORM = `<!doctype html><html><head><title>Senior Dev - Acme Corp</title><meta property="og:site_name" content="Acme Corp"></head><body>
 <form id="app">
@@ -764,6 +765,8 @@ describe('apply panel folder confirmation', () => {
 });
 
 describe('apply panel resume sections', () => {
+  useFastClock();
+
   const resumeData = {
     experience: [
       { title: 'Software Developer', company: 'Freelance', location: 'Remote', start: '2026-07', end: '', current: true, bullets: ['Built things'] },

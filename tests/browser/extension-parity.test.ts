@@ -9,6 +9,9 @@ import { createCdpTransport, type CdpChannel, type CdpRequest, type CdpResponse 
 import type { MediaCaptureInput } from '../../src/media/sink.js';
 import type { MediaRecord } from '../../src/types.js';
 import { argumentAt } from '../helpers/cdp.js';
+import { useFastClock } from '../helpers/fast-clock.js';
+
+useFastClock();
 
 const fixture = (name: string): string => fs.readFileSync(path.join('tests', 'fixtures', name), 'utf8');
 const profileHtml = fixture('profile.html');

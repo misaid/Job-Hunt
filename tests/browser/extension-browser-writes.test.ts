@@ -8,6 +8,9 @@ import type { MediaSink } from '../../src/media/sink.js';
 import type { MediaRecord } from '../../src/types.js';
 import { argumentAt, FakeCdpChannel } from '../helpers/cdp.js';
 import { useTempDir } from '../helpers/temp.js';
+import { useFastClock } from '../helpers/fast-clock.js';
+
+useFastClock();
 
 const profileHtml = fs.readFileSync(path.join('tests', 'fixtures', 'profile.html'), 'utf8');
 const tmp = useTempDir();

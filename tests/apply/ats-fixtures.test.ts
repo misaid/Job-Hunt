@@ -1,6 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, expect, it } from 'vitest';
 import { PLACES, PROFILE, byLabel, fillPage, openFixture, reactSelect } from './fixture-helpers.js';
+import { useFastClock } from '../helpers/fast-clock.js';
+
+useFastClock();
 
 const value = (doc: Document, id: string): string => (doc.getElementById(id) as HTMLInputElement).value;
 const picked = (doc: Document, id: string): string => doc.querySelector(`[data-select="${id}"] .select__single-value`)?.textContent ?? '';
